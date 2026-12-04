@@ -15,6 +15,15 @@ export function saveLocalContract(address, block) {
   localStorage.setItem(LS_KEY, address);
   localStorage.setItem(LS_KEY + ".block", String(block || 0));
 }
+export function clearLocalContract() {
+  localStorage.removeItem(LS_KEY);
+  localStorage.removeItem(LS_KEY + ".block");
+}
+/** Manzil qayerdan olinganini bildiradi: "config", "local" yoki "". */
+export function contractSource() {
+  if (ethers.isAddress((CONFIG.contractAddress || "").trim())) return "config";
+  return ethers.isAddress((localStorage.getItem(LS_KEY) || "").trim()) ? "local" : "";
+}
 export function getDeployBlock() {
   return CONFIG.deployBlock || Number(localStorage.getItem(LS_KEY + ".block") || 0);
 }
@@ -35,6 +44,16 @@ export async function getReadProvider() {
   throw new Error("Sepolia tarmog'iga ulanib bo'lmadi. Internetni tekshiring.");
 }
 
+/** Kontrakt joriy versiyami (getDiplomas va issuedBlock/documentURI maydonlari bormi). */
+export async function isCurrentVersion(contract) {
+  try {
+    await contract.getDiplomas(0, 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function getReadContract() {
   const addr = getContractAddress();
   if (!addr) throw new Error("Kontrakt manzili sozlanmagan (public/js/config.js).");
@@ -42,9 +61,25 @@ export async function getReadContract() {
 }
 
 /** MetaMask'ga ulanish va Sepolia'ga o'tkazish. */
-export async function connectWallet() {
+export async function connectWallet({ select = false, silent = false } = {}) {
   if (!window.ethereum) throw new Error("MetaMask topilmadi. Uni o'rnating: https://metamask.io");
-  await window.ethereum.request({ method: "eth_requestAccounts" });
+  if (silent) {
+    // Avval ruxsat berilgan bo'lsa, oynasiz ulanish (sahifa yangilanganda)
+    const accounts = await window.ethereum.request({ method: "eth_accounts" });
+    if (!accounts.length) return null;
+  } else if (select) {
+    // MetaMask akkaunt tanlash oynasini qayta ochadi
+    await window.ethereum.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
+  } else {
+    await window.ethereum.request({ method: "eth_requestAccounts" });
+  }
+  if (silent) {
+    const chainId = await window.ethereum.request({ method: "eth_chainId" });
+    if (chainId !== CONFIG.chainIdHex) return null; // tarmoqni almashtirish uchun foydalanuvchi tugmani bosadi
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    const signer = await provider.getSigner();
+    return { provider, signer, address: await signer.getAddress() };
+  }
   try {
     await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: CONFIG.chainIdHex }] });
   } catch (e) {
@@ -115,13 +150,51 @@ export async function listAll(contract, max = 5000) {
  * Diplom raqami (to'liq yoki qismi), identifikator yoki F.I.Sh. bo'yicha qidirish.
  * To'liq raqam topilsa — faqat o'sha qaytadi.
  */
-export async function searchDiplomas(contract, query, all = null) {
-  const q = String(query || "").trim();
-  if (!q) return [];
-  if (/^0x[0-9a-fA-F]{64}$/.test(q)) {
-    const [d, ok] = await contract.getDiploma(q);
-    return ok ? [{ id: q.toLowerCase(), d }] : [];
+/**
+ * Tekshiruvchi kiritgan matnni tahlil qiladi:
+ *  - diplom havolasi: https://…/verify?id=0x…, …/verify?n=RAQAM, …/d/0x…
+ *  - PDF havolasi:    https://…/a/RAQAM.pdf
+ *  - identifikator:   0x… (64 belgi)
+ *  - aks holda: diplom raqami yoki F.I.Sh.
+ * Natija: { id } | { number } | { text }
+ */
+export function parseDiplomaInput(input) {
+  const s = String(input || "").trim();
+  const HEX = /^0x[0-9a-fA-F]{64}$/;
+  if (HEX.test(s)) return { id: s.toLowerCase() };
+
+  const looksLikeUrl = /^(https?:\/\/|www\.|\/)/i.test(s) || /^[\w-]+(\.[\w-]+)+\/\S+/.test(s);
+  if (looksLikeUrl) {
+    try {
+      const u = new URL(/^https?:\/\//i.test(s) ? s : s.startsWith("/") ? location.origin + s : "https://" + s);
+      const id = u.searchParams.get("id");
+      if (id && HEX.test(id)) return { id: id.toLowerCase() };
+      const n = u.searchParams.get("n");
+      if (n) return { number: normalizeNumber(n) };
+      const d = u.pathname.match(/\/d\/(0x[0-9a-fA-F]{64})/);
+      if (d) return { id: d[1].toLowerCase() };
+      const pdf = u.pathname.match(/\/([^/]+)\.pdf$/i);
+      if (pdf) return { number: normalizeNumber(decodeURIComponent(pdf[1])) };
+    } catch { /* oddiy matn sifatida davom etadi */ }
+    return { text: s, badUrl: true };
   }
+  return { text: s };
+}
+
+export async function searchDiplomas(contract, query, all = null) {
+  const parsed = parseDiplomaInput(query);
+  if (parsed.id) {
+    const [d, ok] = await contract.getDiploma(parsed.id);
+    return ok ? [{ id: parsed.id, d, exact: true }] : [];
+  }
+  if (parsed.number) {
+    const id = idFromNumber(parsed.number);
+    const [d, ok] = await contract.getDiploma(id);
+    return ok ? [{ id, d, exact: true }] : [];
+  }
+  if (parsed.badUrl) return [];
+  const q = parsed.text;
+  if (!q) return [];
   const exactId = idFromNumber(q);
   const [d, ok] = await contract.getDiploma(exactId);
   if (ok) return [{ id: exactId, d, exact: true }];
@@ -218,6 +291,8 @@ export function errText(e) {
   const name = e?.revert?.name || e?.info?.error?.data?.errorName;
   if (name && map[name]) return map[name];
   if (e?.code === "ACTION_REJECTED" || e?.code === 4001) return "Foydalanuvchi tranzaksiyani rad etdi.";
+  if (e?.code === "CALL_EXCEPTION" && !e?.data && !name)
+    return "Kontrakt bu funksiyani bajarmadi. Ehtimol, ulangan kontrakt eski versiya — universitet panelida yangi kontraktni joylang.";
   if (e?.code === "INSUFFICIENT_FUNDS") return "Sepolia ETH yetarli emas. Faucet'dan test ETH oling.";
   return e?.shortMessage || e?.reason || e?.message || String(e);
 }

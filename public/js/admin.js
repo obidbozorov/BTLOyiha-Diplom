@@ -2,7 +2,7 @@ import {
   ethers, CONFIG, ARTIFACT, getContractAddress, saveLocalContract, getReadContract,
   connectWallet, normalizeNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
   esc, fmtDate, errText, showMsg, idFromNumber, isValidNumber, pdfPathname, pdfUrl,
-  listAll, suggestNumber,
+  listAll, suggestNumber, isCurrentVersion, getReadProvider, clearLocalContract, contractSource,
 } from "./common.js";
 import { renderDiploma, diplomaPdf } from "./diploma.js";
 
@@ -103,16 +103,78 @@ $("previewBtn").onclick = () => {
 };
 
 // ---------- Hamyon ----------
-$("connectBtn").onclick = async () => {
+const DISCONNECTED = "diplom.disconnected";
+
+function showWallet() {
+  const on = !!wallet;
+  $("walletInfo").innerHTML = on ? `<span class="mono">${wallet.address}</span>` : "Ulanmagan";
+  $("connectBtn").textContent = on ? "Ulangan ✓" : "MetaMask'ga ulanish";
+  $("connectBtn").disabled = on;
+  $("reconnectBtn").hidden = !on;
+  $("disconnectBtn").hidden = !on;
+}
+
+async function doConnect(opts) {
   try {
-    wallet = await connectWallet();
-    $("walletInfo").innerHTML = `<span class="mono">${wallet.address}</span>`;
-    $("connectBtn").textContent = "Ulangan ✓";
+    const w = await connectWallet(opts);
+    if (!w) return; // jim ulanish imkoni bo'lmadi
+    wallet = w;
+    localStorage.removeItem(DISCONNECTED);
+    showWallet();
     showMsg($("walletMsg"), "");
     await refresh();
   } catch (e) {
-    showMsg($("walletMsg"), errText(e), "err");
+    if (!opts?.silent) showMsg($("walletMsg"), errText(e), "err");
   }
+}
+
+$("connectBtn").onclick = () => doConnect();
+// Qayta ulanish: MetaMask'da akkaunt tanlash oynasi qayta ochiladi
+$("reconnectBtn").onclick = () => doConnect({ select: true });
+$("disconnectBtn").onclick = async () => {
+  wallet = null;
+  localStorage.setItem(DISCONNECTED, "1");
+  try { await window.ethereum?.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] }); } catch { /* eski MetaMask */ }
+  showWallet();
+  showMsg($("walletMsg"), "Hamyon uzildi.", "info");
+  await refresh();
+};
+
+// ---------- Kontraktga ulanish ----------
+$("useContractBtn").onclick = async () => {
+  const msg = $("contractMsg");
+  const a = $("contractInput").value.trim();
+  if (!ethers.isAddress(a)) return showMsg(msg, "Manzil noto'g'ri. 0x bilan boshlanuvchi 42 belgili manzil kiriting.", "warn");
+  try {
+    $("useContractBtn").disabled = true;
+    showMsg(msg, "Kontrakt tekshirilmoqda…", "info");
+    const address = ethers.getAddress(a);
+    const provider = await getReadProvider();
+    if ((await provider.getCode(address)) === "0x") throw new Error("Bu manzilda Sepolia'da kontrakt yo'q.");
+    const c = new ethers.Contract(address, ARTIFACT.abi, provider);
+    let name, own;
+    try { [name, own] = await Promise.all([c.universityName(), c.owner()]); }
+    catch { throw new Error("Bu manzildagi kontrakt diplom reyestri emas."); }
+    const current = await isCurrentVersion(c);
+    saveLocalContract(address, 0);
+    showMsg(msg, `Ulandi: <b>${esc(name)}</b>, egasi <span class="mono">${own}</span>.${
+      current ? "" : "<br><b>Diqqat:</b> bu kontrakt eski versiya — unga yangi diplom kiritib bo'lmaydi."}${
+      contractSource() === "config" ? "<br><b>Diqqat:</b> config.js da boshqa manzil yozilgan, u ustuvor. Shu manzilni config.js ga yozing." : ""}`,
+      current && contractSource() !== "config" ? "ok" : "warn");
+    $("contractInput").value = "";
+    await refresh();
+  } catch (e) {
+    showMsg(msg, errText(e), "err");
+  } finally {
+    $("useContractBtn").disabled = false;
+  }
+};
+$("clearContractBtn").onclick = async () => {
+  clearLocalContract();
+  showMsg($("contractMsg"), contractSource() === "config"
+    ? "Brauzerdagi manzil o'chirildi. config.js dagi manzil ishlatilmoqda."
+    : "Brauzerdagi manzil o'chirildi. Yangi kontrakt joylang yoki mavjudiga ulaning.", "info");
+  await refresh();
 };
 if (window.ethereum) {
   window.ethereum.on?.("accountsChanged", () => location.reload());
@@ -135,7 +197,8 @@ $("deployBtn").onclick = async () => {
     const receipt = await tx.wait();
     const address = await contract.getAddress();
     saveLocalContract(address, receipt.blockNumber);
-    showMsg(msg, `<b>Kontrakt joylandi!</b><br>
+    showMsg(msg, "");
+    showMsg($("contractMsg"), `<b>Kontrakt joylandi!</b><br>
       Manzil: <span class="mono">${address}</span> (${link(`address/${address}`, "Etherscan")})<br>
       Blok: <b>${receipt.blockNumber}</b><br><br>
       Endi <span class="mono">public/js/config.js</span> fayliga yozing va Vercel'ga qayta deploy qiling:<br>
@@ -152,8 +215,15 @@ $("deployBtn").onclick = async () => {
 // ---------- Holatni yangilash ----------
 async function refresh() {
   const addr = getContractAddress();
+  const src = contractSource();
+  $("currentContract").innerHTML = addr ? link(`address/${addr}`, addr) : "ulanmagan";
+  $("contractSource").textContent = src === "config" ? "(config.js — hamma uchun)" : src === "local" ? "(faqat shu brauzerda saqlangan)" : "";
+  $("clearContractBtn").hidden = src !== "local";
   $("deployCard").hidden = !!addr;
-  if (!addr) return;
+  if (!addr) {
+    $("registryCard").hidden = $("issueCard").hidden = $("listCard").hidden = true;
+    return;
+  }
 
   try {
     const c = await getReadContract();
@@ -170,6 +240,21 @@ async function refresh() {
         !wallet ? '<span class="muted">Hamyon ulanmagan</span>'
         : isOwner() ? '<span class="pill ok">Egasi — diplom kirita olasiz</span>'
         : '<span class="pill bad">Ega emas — faqat ko\'rish</span>'}</dd>`;
+    $("registryInfo").insertAdjacentHTML("beforeend",
+      `<dt></dt><dd><button class="secondary small" id="newContractBtn">Yangi kontrakt joylash</button></dd>`);
+    $("newContractBtn").onclick = () => { $("deployCard").hidden = false; $("deployCard").scrollIntoView({ behavior: "smooth" }); };
+
+    // Eski versiyadagi kontraktni aniqlash (PDF havolasi va blok raqami yo'q)
+    if (!(await isCurrentVersion(c))) {
+      $("issueCard").hidden = true;
+      $("listCard").hidden = true;
+      $("deployCard").hidden = false;
+      showMsg($("deployMsg"), `<b>Ulangan kontrakt eski versiya</b> (<span class="mono">${addr}</span>).
+        U PDF havolasi va blok raqamini saqlay olmaydi, shuning uchun diplom kiritishda «execution reverted» xatosi chiqadi.
+        Yangi kontraktni joylang — u avtomatik ravishda shu brauzerda ulanadi.`, "warn");
+      return;
+    }
+
     $("issueCard").hidden = !isOwner();
     $("listCard").hidden = false;
 
@@ -354,4 +439,6 @@ async function revoke(id, num) {
 }
 
 $("reloadBtn").onclick = refresh;
-refresh();
+// Sahifa ochilganda: ilgari ruxsat berilgan bo'lsa, hamyonga avtomatik qayta ulanish
+if (window.ethereum && !localStorage.getItem(DISCONNECTED)) doConnect({ silent: true }).then(() => { if (!wallet) refresh(); });
+else refresh();

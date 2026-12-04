@@ -19,12 +19,21 @@
     <p class="lead">Diplomlar Ethereum Sepolia tarmog'idagi aqlli kontraktda saqlanadi. Ularni o'zgartirib yoki soxtalashtirib bo'lmaydi; tekshirish bepul va ro'yxatdan o'tishni talab qilmaydi.</p>
 
     <div class="card">
-      <h2>Diplom raqami bo'yicha qidirish</h2>
+      <h2>Diplomni tekshirish</h2>
       <form id="searchForm" class="row">
-        <input id="q" name="q" type="search" placeholder="Masalan: B-2026-000123, 000123 yoki F.I.Sh." autocomplete="off" required />
-        <button type="submit" id="searchBtn">Qidirish</button>
+        <input id="q" name="q" type="search" placeholder="Diplom havolasi, raqami yoki F.I.Sh." autocomplete="off" spellcheck="false" required />
+        <button type="button" class="secondary" id="pasteBtn" title="Nusxalangan havolani qo'yish">Qo'yish</button>
+        <button type="submit" id="searchBtn">Tekshirish</button>
       </form>
-      <p class="muted" style="margin:10px 0 0">To'liq raqam kiritilsa, diplom darhol ochiladi; raqamning bir qismi yoki F.I.Sh. kiritilsa, mos diplomlar ro'yxati chiqadi. QR kod bo'lsa, telefon kamerasi bilan skanerlang.</p>
+      <div class="muted" style="margin:10px 0 0">
+        Quyidagilardan istalganini kiriting:
+        <ul style="margin:6px 0 0;padding-left:20px">
+          <li>diplom havolasi — <span class="mono">https://btloyiha-diplom.vercel.app/verify?id=0x…</span></li>
+          <li>diplom PDF havolasi — <span class="mono">https://btloyiha-diplom.vercel.app/a/B-2026-000001.pdf</span></li>
+          <li>diplom raqami — <span class="mono">B-2026-000001</span> (yoki uning bir qismi), F.I.Sh., yoki <span class="mono">0x…</span> identifikator</li>
+        </ul>
+        QR kod bo'lsa, telefon kamerasi bilan skanerlang — havola tekshirish sahifasini darhol ochadi.
+      </div>
       <div id="searchMsg" class="msg" hidden></div>
       <div class="tablewrap" id="resultsBox" hidden style="margin-top:14px">
         <table>
@@ -48,7 +57,7 @@
   <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
 
   <script type="module">
-    import { CONFIG, getContractAddress, getReadContract, searchDiplomas, esc, showMsg } from "/js/common.js";
+    import { CONFIG, getContractAddress, getReadContract, searchDiplomas, parseDiplomaInput, esc, showMsg } from "/js/common.js";
 
     const $ = (id) => document.getElementById(id);
 
@@ -65,7 +74,11 @@
           return;
         }
         if (!found.length) {
-          showMsg(msg, `<b>«${esc(q)}» bo'yicha diplom topilmadi.</b> Bunday raqamli diplom reyestrga kiritilmagan — u haqiqiy bo'lmasligi mumkin.`, "err");
+          const p = parseDiplomaInput(q);
+          showMsg(msg,
+            p.badUrl ? `<b>Havola tanilmadi.</b> Diplom havolasi <span class="mono">…/verify?id=0x…</span> yoki <span class="mono">…/a/RAQAM.pdf</span> ko'rinishida bo'lishi kerak.`
+            : p.id || p.number ? `<b>Havoladagi diplom reyestrda topilmadi.</b> ${p.number ? `«${esc(p.number)}» raqamli diplom` : "Bu identifikatorli diplom"} blokcheynga kiritilmagan — u haqiqiy bo'lmasligi mumkin.`
+            : `<b>«${esc(q)}» bo'yicha diplom topilmadi.</b> Bunday diplom reyestrga kiritilmagan — u haqiqiy bo'lmasligi mumkin.`, "err");
           return;
         }
         showMsg(msg, `${found.length} ta mos diplom topildi:`, "ok");
@@ -91,6 +104,15 @@
       history.replaceState(null, "", `/?q=${encodeURIComponent(q)}`);
       runSearch(q);
     });
+    $("pasteBtn").onclick = async () => {
+      try {
+        const t = (await navigator.clipboard.readText()).trim();
+        if (t) { $("q").value = t; $("searchForm").requestSubmit(); }
+      } catch {
+        $("q").focus();
+        showMsg($("searchMsg"), "Brauzer buferga kirishga ruxsat bermadi. Havolani maydonga Ctrl+V bilan qo'ying.", "warn");
+      }
+    };
     const initial = new URLSearchParams(location.search).get("q");
     if (initial) { $("q").value = initial; runSearch(initial.trim()); }
 

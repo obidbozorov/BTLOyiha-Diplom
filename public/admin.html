@@ -27,9 +27,25 @@
           <h2 style="margin:0">Hamyon</h2>
           <div class="muted" id="walletInfo">Ulanmagan</div>
         </div>
-        <button id="connectBtn">MetaMask'ga ulanish</button>
+        <div class="row">
+          <button id="connectBtn">MetaMask'ga ulanish</button>
+          <button class="secondary" id="reconnectBtn" hidden title="MetaMask'da boshqa akkauntni tanlash">Qayta ulanish</button>
+          <button class="secondary" id="disconnectBtn" hidden>Uzish</button>
+        </div>
       </div>
       <div id="walletMsg" class="msg" hidden></div>
+    </div>
+
+    <!-- Kontraktga ulanish -->
+    <div class="card">
+      <h2>Kontraktga ulanish</h2>
+      <p class="muted" style="margin-top:-6px">Joriy kontrakt: <span class="mono" id="currentContract">—</span> <span class="muted" id="contractSource"></span></p>
+      <div class="row">
+        <input id="contractInput" placeholder="Mavjud kontrakt manzili: 0x…" autocomplete="off" spellcheck="false" />
+        <button class="secondary" id="useContractBtn">Ulanish</button>
+        <button class="secondary" id="clearContractBtn" title="Shu brauzerda saqlangan manzilni o'chirish">Tozalash</button>
+      </div>
+      <div id="contractMsg" class="msg" hidden></div>
     </div>
 
     <!-- Kontraktni joylash -->
