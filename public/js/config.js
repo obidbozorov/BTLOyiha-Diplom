@@ -2,7 +2,7 @@
 // Kontrakt joylangandan keyin (admin sahifasida "Kontraktni joylash") chiqqan
 // manzilni shu yerga yozing va Vercel'ga qayta deploy qiling.
 export const CONFIG = {
-  contractAddress: "", // masalan: "0x1234...abcd"
+  contractAddress: "0x64CAD684Bb3f430978AaF8b2887DBfe83c1CfA1f", // masalan: "0x1234...abcd"
   deployBlock: 0,      // kontrakt joylangan blok raqami (tranzaksiyalarni topish uchun)
 
   chainId: 11155111,
