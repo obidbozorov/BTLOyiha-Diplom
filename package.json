@@ -1,18 +1,16 @@
 {
-  "name": "btloyiha-diplom",
+  "name": "diplom-reyestri",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "private": true,
+  "description": "Universitet diplomlarini Sepolia tarmog'ida ro'yxatga olish va havola/QR orqali tekshirish",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node scripts/build.mjs",
+    "dev": "npx serve public"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "license": "MIT",
   "devDependencies": {
-    "ethers": "^6.13.4",
-    "qrcode-generator": "^1.4.4",
-    "solc": "^0.8.28"
+    "ethers": "6.13.4",
+    "qrcode-generator": "1.4.4",
+    "solc": "0.8.28"
   }
 }

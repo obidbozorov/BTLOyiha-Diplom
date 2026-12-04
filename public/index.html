@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Diplom reyestri — blokcheynda tekshirish</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
+      <nav><a href="/" class="active">Tekshirish</a><a href="/admin">Universitet</a></nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <h1>Diplomning haqiqiyligini tekshiring</h1>
+    <p class="lead">Diplomlar Ethereum Sepolia tarmog'idagi aqlli kontraktda saqlanadi. Ularni o'zgartirib yoki soxtalashtirib bo'lmaydi; tekshirish bepul va ro'yxatdan o'tishni talab qilmaydi.</p>
+
+    <div class="card">
+      <h2>Diplom raqami bo'yicha</h2>
+      <form id="searchForm" class="row">
+        <input id="q" placeholder="Masalan: B-2026-000123 yoki 0x… identifikator" autocomplete="off" required />
+        <button type="submit">Tekshirish</button>
+      </form>
+      <p class="muted" style="margin:10px 0 0">QR kod bo'lsa, telefon kamerasi bilan skanerlang — havola tekshirish sahifasini to'g'ridan-to'g'ri ochadi.</p>
+    </div>
+
+    <ol class="steps">
+      <li><b>Universitet kiritadi</b><br /><span class="muted">Faqat universitetning MetaMask akkaunti (kontrakt egasi) diplom ma'lumotlarini va PDF xeshini tarmoqqa yozadi.</span></li>
+      <li><b>Havola va QR beriladi</b><br /><span class="muted">Har bir diplom uchun noyob havola va QR kod hosil qilinadi, uni diplomga bosib chiqarish mumkin.</span></li>
+      <li><b>Istalgan kishi tekshiradi</b><br /><span class="muted">Ish beruvchi havolani ochadi yoki QR ni skanerlaydi va ma'lumot to'g'ridan-to'g'ri blokcheyndan o'qiladi.</span></li>
+    </ol>
+
+    <div class="card" style="margin-top:20px">
+      <h2>Reyestr haqida</h2>
+      <dl class="fields" id="info"><dt>Holat</dt><dd class="muted">Yuklanmoqda…</dd></dl>
+    </div>
+  </main>
+  <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
+
+  <script type="module">
+    import { CONFIG, getContractAddress, getReadContract, normalizeNumber, idFromNumber, esc } from "/js/common.js";
+
+    document.getElementById("searchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = document.getElementById("q").value.trim();
+      const id = /^0x[0-9a-fA-F]{64}$/.test(q) ? q.toLowerCase() : idFromNumber(q);
+      location.href = `/verify?id=${id}&n=${encodeURIComponent(normalizeNumber(q))}`;
+    });
+
+    const info = document.getElementById("info");
+    const addr = getContractAddress();
+    if (!addr) {
+      info.innerHTML = `<dt>Holat</dt><dd>Kontrakt hali sozlanmagan. Universitet sahifasida kontraktni joylang.</dd>`;
+    } else {
+      try {
+        const c = await getReadContract();
+        const [name, owner, total] = await Promise.all([c.universityName(), c.owner(), c.totalDiplomas()]);
+        info.innerHTML = `
+          <dt>Universitet</dt><dd>${esc(name)}</dd>
+          <dt>Kiritilgan diplomlar</dt><dd>${total}</dd>
+          <dt>Kontrakt</dt><dd class="mono"><a href="${CONFIG.explorer}/address/${addr}" target="_blank" rel="noopener">${addr}</a></dd>
+          <dt>Universitet akkaunti</dt><dd class="mono"><a href="${CONFIG.explorer}/address/${owner}" target="_blank" rel="noopener">${owner}</a></dd>`;
+      } catch (e) {
+        info.innerHTML = `<dt>Xato</dt><dd>${esc(e.message)}</dd>`;
+      }
+    }
+  </script>
+</body>
+</html>

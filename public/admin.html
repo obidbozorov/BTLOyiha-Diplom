@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Universitet paneli — diplom kiritish</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <script src="/vendor/qrcode.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
+      <nav><a href="/">Tekshirish</a><a href="/admin" class="active">Universitet</a></nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <h1>Universitet paneli</h1>
+    <p class="lead">Diplomlarni faqat kontrakt egasi bo'lgan universitet akkaunti (MetaMask, Sepolia tarmog'i) kirita oladi.</p>
+
+    <!-- Hamyon -->
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <h2 style="margin:0">Hamyon</h2>
+          <div class="muted" id="walletInfo">Ulanmagan</div>
+        </div>
+        <button id="connectBtn">MetaMask'ga ulanish</button>
+      </div>
+      <div id="walletMsg" class="msg" hidden></div>
+    </div>
+
+    <!-- Kontraktni joylash -->
+    <div class="card" id="deployCard" hidden>
+      <h2>1. Kontraktni Sepolia'ga joylash</h2>
+      <p class="muted" style="margin-top:-6px">Bir marta bajariladi. Joylagan akkaunt kontrakt egasi — ya'ni diplom kirita oladigan yagona akkaunt bo'ladi. Test ETH uchun Sepolia faucet'idan foydalaning.</p>
+      <div class="row">
+        <input id="uniName" placeholder="Universitet nomi, masalan: O'zbekiston Milliy universiteti" />
+        <button id="deployBtn">Joylash</button>
+      </div>
+      <div id="deployMsg" class="msg" hidden></div>
+    </div>
+
+    <!-- Reyestr holati -->
+    <div class="card" id="registryCard" hidden>
+      <h2>Reyestr</h2>
+      <dl class="fields" id="registryInfo"></dl>
+    </div>
+
+    <!-- Diplom kiritish -->
+    <div class="card" id="issueCard" hidden>
+      <h2>Diplomni blokcheynga kiritish</h2>
+      <form id="issueForm" class="grid">
+        <div class="full"><label for="fName">Talabaning F.I.Sh.</label><input id="fName" required placeholder="Aliyev Vali G'ani o'g'li" /></div>
+        <div><label for="fDegree">Daraja</label>
+          <select id="fDegree"><option>Bakalavr</option><option>Magistr</option><option>Doktorantura (PhD)</option></select></div>
+        <div><label for="fYear">Bitirgan yili</label><input id="fYear" type="number" min="1900" max="2100" required /></div>
+        <div class="full"><label for="fSpec">Ta'lim yo'nalishi</label><input id="fSpec" required placeholder="60610500 – Kompyuter injiniringi" /></div>
+        <div><label for="fNum">Diplom raqami</label><input id="fNum" required placeholder="B-2026-000123" /></div>
+        <div><label for="fPdf">Diplom PDF fayli (ixtiyoriy)</label><input id="fPdf" type="file" accept="application/pdf,.pdf" /></div>
+        <div class="full muted">PDF faylning o'zi tarmoqqa yuklanmaydi — faqat uning SHA-256 xeshi yoziladi. Diqqat: kiritilgan ma'lumotlar ochiq blokcheynda abadiy saqlanadi.</div>
+        <div class="full"><button type="submit" id="issueBtn">Tarmoqqa kiritish</button></div>
+      </form>
+      <div id="issueMsg" class="msg" hidden></div>
+
+      <div id="issued" hidden style="margin-top:18px">
+        <div class="diploma">
+          <dl class="fields" id="issuedInfo"></dl>
+          <div class="qrbox">
+            <canvas id="qr"></canvas>
+            <div class="row"><button class="secondary small" id="dlQr">QR yuklab olish</button><button class="secondary small" id="copyLink">Havolani nusxalash</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ro'yxat -->
+    <div class="card" id="listCard" hidden>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Kiritilgan diplomlar</h2><button class="secondary small" id="reloadBtn">Yangilash</button></div>
+      <div class="tablewrap" style="margin-top:10px">
+        <table>
+          <thead><tr><th>Raqam</th><th>F.I.Sh.</th><th>Daraja / yil</th><th>Holat</th><th></th></tr></thead>
+          <tbody id="list"><tr><td colspan="5" class="muted">Yuklanmoqda…</td></tr></tbody>
+        </table>
+      </div>
+      <div id="listMsg" class="msg" hidden></div>
+    </div>
+  </main>
+  <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
+
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

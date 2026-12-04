@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Diplomni tekshirish</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <script src="/vendor/qrcode.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
+      <nav><a href="/" class="active">Tekshirish</a><a href="/admin">Universitet</a></nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="result"><div class="card muted">Blokcheyndan o'qilmoqda…</div></div>
+
+    <div class="card noprint" id="pdfCard" hidden>
+      <h2>Diplom faylini solishtirish</h2>
+      <p class="muted" style="margin-top:-6px">Sizga yuborilgan diplom PDF faylini tanlang. Fayl hech qayerga yuklanmaydi — uning SHA-256 xeshi brauzeringizda hisoblanib, blokcheyndagi xesh bilan solishtiriladi.</p>
+      <label class="drop" id="drop">PDF faylni shu yerga tashlang yoki bosib tanlang
+        <input type="file" id="pdf" accept="application/pdf,.pdf" hidden />
+      </label>
+      <div id="pdfMsg" class="msg" hidden></div>
+    </div>
+
+    <div class="card noprint">
+      <h2>Boshqa diplomni tekshirish</h2>
+      <form id="searchForm" class="row">
+        <input id="q" placeholder="Diplom raqami yoki 0x… identifikator" autocomplete="off" required />
+        <button type="submit">Tekshirish</button>
+      </form>
+    </div>
+  </main>
+  <footer>Ma'lumot Ethereum Sepolia tarmog'idan to'g'ridan-to'g'ri o'qildi</footer>
+
+  <script type="module">
+    import {
+      ethers, CONFIG, getContractAddress, getReadContract, getReadProvider, getDeployBlock,
+      normalizeNumber, idFromNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
+      esc, fmtDate, isZeroHash, showMsg,
+    } from "/js/common.js";
+
+    const $ = (id) => document.getElementById(id);
+    const result = $("result");
+
+    $("searchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = $("q").value.trim();
+      const id = /^0x[0-9a-fA-F]{64}$/.test(q) ? q.toLowerCase() : idFromNumber(q);
+      location.href = `/verify?id=${id}&n=${encodeURIComponent(normalizeNumber(q))}`;
+    });
+
+    const params = new URLSearchParams(location.search);
+    let id = (params.get("id") || "").trim();
+    if (!id) id = (location.pathname.match(/\/d\/(0x[0-9a-fA-F]{64})/) || [])[1] || ""; // qisqa havola: /d/0x…
+    if (!id && params.get("n")) id = idFromNumber(params.get("n"));
+
+    function status(type, icon, title, sub) {
+      return `<div class="status ${type}"><div class="icon">${icon}</div><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div></div>`;
+    }
+
+    async function findIssueTx(contract) {
+      try {
+        const logs = await contract.queryFilter(contract.filters.DiplomaIssued(id), getDeployBlock() || 0, "latest");
+        return logs[0]?.transactionHash || "";
+      } catch { return ""; }
+    }
+
+    async function main() {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(id)) {
+        result.innerHTML = `<div class="card">${status("warn", "?", "Identifikator ko'rsatilmagan", "Quyida diplom raqamini kiriting.")}</div>`;
+        return;
+      }
+      if (!getContractAddress()) {
+        result.innerHTML = `<div class="card">${status("warn", "!", "Reyestr sozlanmagan", "Kontrakt manzili hali kiritilmagan.")}</div>`;
+        return;
+      }
+
+      let contract, d, exists, university;
+      try {
+        contract = await getReadContract();
+        [[d, exists], university] = await Promise.all([contract.getDiploma(id), contract.universityName()]);
+      } catch (e) {
+        result.innerHTML = `<div class="card">${status("warn", "!", "Tarmoqqa ulanishda xato", esc(e.shortMessage || e.message))}</div>`;
+        return;
+      }
+
+      if (!exists) {
+        const n = params.get("n");
+        result.innerHTML = `<div class="card">${status("bad", "✕", "Diplom reyestrda topilmadi",
+          `${n ? `«${esc(n)}» raqamli ` : ""}diplom ${esc(university)} tomonidan blokcheynga kiritilmagan. Bu diplom haqiqiy emas bo'lishi mumkin.`)}
+          <p class="mono muted">ID: ${esc(id)}</p></div>`;
+        return;
+      }
+
+      const head = d.revoked
+        ? status("bad", "✕", "Diplom BEKOR QILINGAN", `Sabab: ${esc(d.revokeReason || "ko'rsatilmagan")}`)
+        : status("ok", "✓", "Diplom haqiqiy", `${esc(university)} tomonidan berilgan va blokcheynda tasdiqlangan.`);
+
+      const contractAddr = getContractAddress();
+      const url = verifyUrl(id);
+      result.innerHTML = `
+        <div class="card">
+          ${head}
+          <div class="diploma">
+            <dl class="fields">
+              <dt>F.I.Sh.</dt><dd>${esc(d.studentName)}</dd>
+              <dt>Universitet</dt><dd>${esc(university)}</dd>
+              <dt>Daraja</dt><dd>${esc(d.degree)}</dd>
+              <dt>Yo'nalish</dt><dd>${esc(d.specialty)}</dd>
+              <dt>Diplom raqami</dt><dd>${esc(d.diplomaNumber)}</dd>
+              <dt>Bitirgan yili</dt><dd>${d.graduationYear}</dd>
+              <dt>Kiritilgan sana</dt><dd>${fmtDate(d.issuedAt)}</dd>
+              <dt>Hujjat xeshi</dt><dd class="mono">${isZeroHash(d.documentHash) ? '<span class="muted">kiritilmagan</span>' : esc(d.documentHash)}</dd>
+              <dt>Identifikator</dt><dd class="mono">${esc(id)}</dd>
+              <dt>Blokcheyn</dt><dd id="txCell"><a href="${CONFIG.explorer}/address/${contractAddr}" target="_blank" rel="noopener">Kontraktni Etherscan'da ko'rish</a></dd>
+            </dl>
+            <div class="qrbox">
+              <canvas id="qr"></canvas>
+              <div class="row noprint">
+                <button class="secondary small" id="dlQr">QR yuklab olish</button>
+                <button class="secondary small" id="copy">Havolani nusxalash</button>
+                <button class="secondary small" onclick="print()">Chop etish</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+      drawQR($("qr"), url, 440);
+      $("dlQr").onclick = () => downloadCanvas($("qr"), `diplom-${d.diplomaNumber}-qr.png`);
+      $("copy").onclick = async () => { await navigator.clipboard.writeText(url); $("copy").textContent = "Nusxalandi ✓"; };
+
+      findIssueTx(contract).then((tx) => {
+        if (tx) $("txCell").innerHTML = `<a class="mono" href="${CONFIG.explorer}/tx/${tx}" target="_blank" rel="noopener">${tx.slice(0, 18)}…</a> (kiritish tranzaksiyasi)`;
+      });
+
+      if (!isZeroHash(d.documentHash)) setupPdf(d.documentHash);
+    }
+
+    function setupPdf(expected) {
+      $("pdfCard").hidden = false;
+      const drop = $("drop"), input = $("pdf"), msg = $("pdfMsg");
+      const check = async (file) => {
+        if (!file) return;
+        showMsg(msg, "Xesh hisoblanmoqda…", "info");
+        const h = await sha256File(file);
+        if (h.toLowerCase() === expected.toLowerCase())
+          showMsg(msg, `<b>✓ Fayl mos keladi.</b> «${esc(file.name)}» blokcheyndagi asl diplom bilan aynan bir xil.`, "ok");
+        else
+          showMsg(msg, `<b>✕ Fayl mos kelmaydi!</b> «${esc(file.name)}» asl hujjatdan farq qiladi (o'zgartirilgan bo'lishi mumkin).<br><span class="mono">${h}</span>`, "err");
+      };
+      input.onchange = () => check(input.files[0]);
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+      drop.ondragleave = () => drop.classList.remove("over");
+      drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); check(e.dataTransfer.files[0]); };
+    }
+
+    main();
+  </script>
+</body>
+</html>
