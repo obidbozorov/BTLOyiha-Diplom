@@ -5,7 +5,8 @@
 //  * kontraktni faqat uning egasi (universitet akkaunti) ro'yxatga oladi;
 //  * kontrakt joriy versiyada bo'lishi kerak;
 //  * boshqa egaga tegishli faol universitet bilan bir xil nom taqiqlanadi (soxta nusxalardan himoya);
-//  * ega yangi kontrakt ulasa, uning eski kontrakti arxivga o'tadi (eski havolalar ishlashda davom etadi).
+//  * istalgan akkaunt universitet ocha oladi (bir nechta ham);
+//  * "Almashtiradi: 0x…" berilsa, egasining o'sha eski kontrakti arxivga o'tadi (eski havolalar ishlashda davom etadi).
 import { ethers } from "ethers";
 import {
   getUniversities, readStoredList, writeStoredList, readContract, getProvider,
@@ -66,11 +67,18 @@ export async function POST(request) {
         throw httpError(409, `«${name}» nomli universitet boshqa akkaunt tomonidan allaqachon ro'yxatdan o'tgan.`);
     }
 
-    // Saqlash: shu egasining boshqa faol kontraktlari arxivga o'tadi
+    // "Almashtiradi: 0x…" ko'rsatilgan bo'lsa — o'sha (shu egaga tegishli) kontrakt arxivga o'tadi.
+    // Ko'rsatilmasa — bu yangi, alohida universitet (bir akkaunt bir nechta universitet ocha oladi).
+    const replaces = ethers.isAddress(f["Almashtiradi"] || "") ? f["Almashtiradi"].toLowerCase() : "";
+    if (replaces) {
+      let rOwner = "";
+      try { rOwner = await (await readContract(replaces)).owner(); } catch { /* o'qilmadi */ }
+      if (rOwner.toLowerCase() !== signer.toLowerCase()) throw httpError(403, "Almashtirilayotgan kontrakt sizga tegishli emas.");
+    }
     const stored = await readStoredList();
     const now = new Date().toISOString();
     const next = stored.map((u) =>
-      u.contractAddress.toLowerCase() !== address.toLowerCase() && String(u.owner).toLowerCase() === signer.toLowerCase() && !u.archived
+      replaces && u.contractAddress.toLowerCase() === replaces && u.contractAddress.toLowerCase() !== address.toLowerCase()
         ? { ...u, archived: true, replacedBy: address, archivedAt: now }
         : u
     );

@@ -18,6 +18,8 @@
     <h1>Diplomning haqiqiyligini tekshiring</h1>
     <p class="lead">Diplomlar Ethereum Sepolia tarmog'idagi aqlli kontraktlarda saqlanadi. Ularni o'zgartirib yoki soxtalashtirib bo'lmaydi; tekshirish bepul va ro'yxatdan o'tishni talab qilmaydi.</p>
 
+    <div class="stats" id="stats"></div>
+
     <div class="card">
       <h2>Diplomni tekshirish</h2>
       <form id="searchForm" class="row">
@@ -57,6 +59,7 @@
     </ol>
   </main>
   <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
+  <script src="/js/layout.js"></script>
 
   <script type="module" src="/js/header.js"></script>
   <script type="module">
@@ -64,6 +67,14 @@
 
     const $ = (id) => document.getElementById(id);
     const unis = getUniversities();
+    const totalDipl = unis.reduce((a, u) => a + (u.totalDiplomas || 0), 0);
+    const top = [...unis].sort((a, b) => (b.totalDiplomas || 0) - (a.totalDiplomas || 0))[0];
+    $("stats").innerHTML = [
+      ["🏛️", "s-blue", unis.length, "Ro'yxatdagi universitetlar"],
+      ["📜", "s-green", totalDipl, "Blokcheyndagi diplomlar"],
+      ["🏆", "s-amber", esc(top?.universityName || "—"), "Eng ko'p diplom bergan"],
+      ["⛓️", "s-violet", "Sepolia", "Ethereum test tarmog'i"],
+    ].map(([i, c, v, l]) => `<div class="stat"><div class="s-ico ${c}">${i}</div><div><div class="s-val"${String(v).length > 10 ? ' style="font-size:16px"' : ""}>${v}</div><div class="s-lbl">${l}</div></div></div>`).join("");
 
     // Universitetlar kartochkalari
     $("uniGrid").innerHTML = unis.length

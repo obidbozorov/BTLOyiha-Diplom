@@ -25,6 +25,8 @@
       </div>
     </div>
 
+    <div class="stats" id="stats"></div>
+
     <!-- Ro'yxat (universitet tanlanmagan) -->
     <div id="listView" hidden>
       <div class="uni-grid" id="uniGrid"></div>
@@ -75,6 +77,7 @@
     </div>
   </main>
   <footer>Ma'lumot Ethereum Sepolia tarmog'idan to'g'ridan-to'g'ri o'qiladi</footer>
+  <script src="/js/layout.js"></script>
 
   <script type="module" src="/js/header.js"></script>
   <script type="module">
@@ -111,7 +114,13 @@
         <div class="more">Diplomlarni ko'rish →</div>
       </a>`;
 
+    const statHtml = (arr) => arr.map(([i, c, v, l]) => `<div class="stat"><div class="s-ico ${c}">${i}</div><div><div class="s-val">${v}</div><div class="s-lbl">${l}</div></div></div>`).join("");
     if (!selected) {
+      $("stats").innerHTML = statHtml([
+        ["🏛️", "s-blue", active.length, "Faol universitetlar"],
+        ["📜", "s-green", active.reduce((a, u) => a + (u.totalDiplomas || 0), 0), "Jami diplomlar"],
+        ["🗄️", "s-violet", all.length - active.length, "Arxivdagi kontraktlar"],
+      ]);
       $("listView").hidden = false;
       $("uniGrid").innerHTML = active.length ? active.map(card).join("") : `<div class="card muted">Hali birorta universitet ro'yxatdan o'tmagan.</div>`;
       const archived = all.filter((u) => u.archived);
@@ -143,6 +152,13 @@
         return;
       }
       $("uniCount").textContent = items.length;
+      const yearNow = new Date().getFullYear();
+      $("stats").innerHTML = statHtml([
+        ["📜", "s-blue", items.length, "Jami diplomlar"],
+        ["✅", "s-green", items.filter(({ d }) => !d.revoked).length, "Haqiqiy"],
+        ["⛔", "s-red", items.filter(({ d }) => d.revoked).length, "Bekor qilingan"],
+        ["📅", "s-amber", items.filter(({ d }) => Number(d.graduationYear) === yearNow).length, `${yearNow}-yil bitiruvchilari`],
+      ]);
 
       const years = [...new Set(items.map(({ d }) => Number(d.graduationYear)))].sort((a, b) => b - a);
       $("yearSel").insertAdjacentHTML("beforeend", years.map((y) => `<option>${y}</option>`).join(""));

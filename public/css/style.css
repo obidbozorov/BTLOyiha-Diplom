@@ -158,3 +158,79 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px
   body { background: #fff; }
   .card { border: 0; }
 }
+
+/* =====================================================================
+   ADMIN PANEL MAKETI: yon menyu + yuqori panel + kontent
+   ===================================================================== */
+body.app { background: #f1f4f9; }
+.shell { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: linear-gradient(180deg, #0f1f45 0%, #13285a 100%); color: #c9d4ee;
+  display: flex; flex-direction: column; padding: 18px 14px; gap: 2px; z-index: 30;
+}
+.side-logo { display: flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; font-weight: 700; font-size: 17px; line-height: 1.1; padding: 4px 8px 18px; border-bottom: 1px solid rgba(255,255,255,.08); margin-bottom: 10px; }
+.side-logo .dot { width: 38px; height: 38px; border-radius: 10px; background: #3b6cf6; display: grid; place-items: center; color: #fff; font-size: 20px; flex: none; }
+.side-logo small { font-weight: 500; color: #9fb0d6; font-size: 13px; }
+.side-group { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; font-weight: 700; color: #7e90bb; padding: 14px 10px 6px; }
+.side-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #d5def3; text-decoration: none; font-weight: 500; font-size: 15px; }
+.side-link:hover { background: rgba(255,255,255,.07); color: #fff; }
+.side-link.active { background: #3b6cf6; color: #fff; box-shadow: 0 6px 16px rgba(59,108,246,.35); }
+.side-ico { width: 22px; text-align: center; font-size: 16px; }
+.side-sub { display: flex; flex-direction: column; margin: 4px 0 4px 34px; border-left: 1px solid rgba(255,255,255,.12); }
+.side-sub a { color: #aebbe0; text-decoration: none; font-size: 14px; padding: 6px 12px; }
+.side-sub a:hover { color: #fff; }
+.side-foot { margin-top: auto; padding: 14px 10px 4px; border-top: 1px solid rgba(255,255,255,.08); font-size: 13px; }
+.side-foot .net { display: flex; align-items: center; gap: 8px; color: #fff; font-weight: 600; }
+.net-dot { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.25); }
+.muted-l { color: #8496c0; font-size: 12px; margin-top: 4px; }
+
+.content { min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px;
+  background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line);
+  padding: 12px 28px; min-height: 64px;
+}
+.top-title { font-size: 20px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-right { display: flex; align-items: center; gap: 10px; }
+.burger { display: none; background: #eef2fb; color: var(--brand); padding: 8px 12px; font-size: 18px; }
+main.page { max-width: 1200px; width: 100%; margin: 0; padding: 26px 28px 40px; }
+body.app footer { text-align: left; padding: 10px 28px 28px; margin-top: auto; }
+body.app .card { border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+body.app .card h2 { font-size: 17px; }
+body.app p.lead { margin-bottom: 20px; }
+.backdrop { display: none; }
+
+/* KPI kartochkalari */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; gap: 14px; align-items: center; }
+.stat .s-ico { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-size: 22px; flex: none; }
+.stat .s-val { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.stat .s-lbl { color: var(--muted); font-size: 13px; }
+.s-blue { background: #e8efff; } .s-green { background: var(--ok-bg); } .s-red { background: var(--bad-bg); } .s-amber { background: var(--warn-bg); } .s-violet { background: #f1eaff; }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar { position: fixed; left: 0; top: 0; width: 270px; transform: translateX(-100%); transition: transform .2s ease; box-shadow: 0 0 40px rgba(0,0,0,.25); }
+  body.menu-open .sidebar { transform: none; }
+  body.menu-open .backdrop { display: block; position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 25; }
+  .burger { display: inline-flex; }
+  .topbar { padding: 10px 14px; }
+  .top-title { font-size: 17px; }
+  main.page { padding: 18px 14px 30px; }
+  body.app footer { padding: 10px 14px 24px; }
+  .uni-chip .uni-txt small { display: none; }
+  .uni-chip { max-width: 170px; }
+}
+body.app .card, body.app .stats { scroll-margin-top: 84px; }
+.side-uni { margin: 2px 6px 8px; padding: 10px 12px; border-radius: 10px; background: rgba(34,197,94,.14); color: #bff3d2; font-weight: 700; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Universitet paneli ko'rinishlari (yon menyu: #yaratish, #diplomlar, #ochish) */
+body[data-view="dashboard"] #issueCard { display: none !important; }
+body[data-view="yaratish"] #statsBox, body[data-view="yaratish"] #registryCard,
+body[data-view="yaratish"] #listCard, body[data-view="yaratish"] #contractCard { display: none !important; }
+body[data-view="diplomlar"] #statsBox, body[data-view="diplomlar"] #registryCard,
+body[data-view="diplomlar"] #issueCard, body[data-view="diplomlar"] #contractCard { display: none !important; }
+body[data-view="ochish"] #statsBox, body[data-view="ochish"] #registryCard,
+body[data-view="ochish"] #issueCard, body[data-view="ochish"] #listCard { display: none !important; }
+.quick { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }

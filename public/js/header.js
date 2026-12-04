@@ -5,11 +5,10 @@ const nav = document.getElementById("nav");
 const path = location.pathname.replace(/\.html$/, "").replace(/\/$/, "") || "/";
 
 function render() {
+  if (!nav) return;
   const s = getSession();
   const active = (p) => (path === p ? ' class="active"' : "");
   nav.innerHTML = `
-    <a href="/"${active("/")}>Tekshirish</a>
-    <a href="/university"${active("/university")}>Universitetlar</a>
     ${s
       ? `<a href="/admin" class="uni-chip" title="Universitet paneli">
            <span class="uni-ico">🎓</span>

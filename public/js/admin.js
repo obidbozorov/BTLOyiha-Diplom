@@ -19,6 +19,11 @@ let universityName = "";
 let allDiplomas = [];     // [{ id, d }] — tanlangan universitetning diplomlari
 let numTouched = false;   // foydalanuvchi raqamni qo'lda o'zgartirdimi
 let manageOpen = false;   // "Yangi kontraktga o'tish" bo'limi ochiqmi
+let contractMode = "setup"; // setup (birinchi universitet) | open (yangi, alohida universitet) | replace (joriy kontraktni almashtirish)
+
+// ---------- Panel ko'rinishlari (URL #) ----------
+const VIEWS = { "": "Universitet paneli", yaratish: "Diplom yaratish", diplomlar: "Diplomlar ro'yxati", ochish: "Universitet ochish" };
+const currentView = () => { const h = location.hash.slice(1); return h in VIEWS ? h : ""; };
 
 const contractAddr = () => current?.contractAddress || "";
 const isOwner = () => role === "owner";
@@ -117,8 +122,48 @@ function showView() {
   const inside = !!wallet;
   $("loginCard").hidden = inside;
   $("sessionCard").hidden = !inside;
-  if (!inside) ["registryCard", "contractCard", "issueCard", "listCard"].forEach((id) => ($(id).hidden = true));
+  if (!inside) ["statsBox", "registryCard", "contractCard", "issueCard", "listCard"].forEach((id) => ($(id).hidden = true));
+  applyView();
 }
+
+/** #yaratish / #diplomlar / #ochish — qaysi bo'limlar ko'rinishini va kontrakt bo'limi rejimini belgilaydi. */
+function applyView() {
+  const v = currentView();
+  document.body.dataset.view = v || "dashboard";
+  const tt = document.querySelector(".top-title");
+  if (tt) tt.textContent = v ? VIEWS[v] : (role === "owner" ? "Boshqaruv paneli" : VIEWS[""]);
+  document.title = `${v ? VIEWS[v] : "Universitet paneli"} — Diplom reyestri`;
+  const owner = role === "owner";
+  $("quickIssue").hidden = $("quickList").hidden = !owner;
+  if (!wallet) return;
+
+  // Kontrakt bo'limi rejimi
+  contractMode = v === "ochish" ? (role === "new" ? "setup" : "open") : (role === "new" ? "setup" : "replace");
+  const TXT = {
+    setup: ["Universitetni ro'yxatdan o'tkazish", "Ro'yxatdan o'tish",
+      "Sepolia'da universitetingiz uchun diplom reyestri (kontrakt) yaratiladi va <b>universitetlar ro'yxatiga avtomatik qo'shiladi</b>. Kirgan akkauntingiz universitet akkaunti bo'ladi."],
+    open: ["Yangi universitet ochish", "Universitet ochish",
+      "Yangi, <b>alohida</b> universitet uchun kontrakt chiqariladi va ro'yxatga qo'shiladi. Mavjud universitetlaringiz o'zgarmaydi — ular orasida sessiya oynasidagi tanlov orqali almashasiz."],
+    replace: ["Yangi kontraktga o'tish", "Yangi kontrakt chiqarish",
+      "Joriy universitet uchun yangi versiyadagi kontrakt chiqariladi va eskisining o'rnini egallaydi."],
+  }[contractMode];
+  $("contractTitle").textContent = TXT[0];
+  $("deployBtn").textContent = TXT[1];
+  $("contractLead").innerHTML = TXT[2];
+  const warn = [];
+  if (contractMode === "replace") warn.push("Yangi kontrakt chiqarilsa, joriy kontrakt arxivga o'tadi: undagi diplomlar haqiqiyligicha qoladi va arxiv bo'limida ko'rinadi.");
+  if (!serverAvailable()) warn.push("Server (API) topilmadi: universitet faqat shu brauzerdagi ro'yxatga qo'shiladi. Saytning Vercel'dagi manzilidan foydalaning.");
+  showMsg($("deployWarn"), warn.join("<br>"), "warn");
+  if (contractMode === "open") { if ($("uniName").value === universityName) $("uniName").value = ""; }
+  else if (!$("uniName").value && universityName) $("uniName").value = universityName;
+
+  $("contractCard").hidden = !(v === "ochish" || role === "new" || role === "old" || (owner && manageOpen));
+  if (!owner && (v === "yaratish" || v === "diplomlar"))
+    showMsg($("sessionMsg"), role === "new"
+      ? "Diplom yaratish uchun avval universitet oching: <a href=\"#ochish\">🏫 Universitet ochish</a>."
+      : "Diplom yaratish uchun universitet kontraktini yangilang (Boshqaruv paneli → «Yangi kontrakt chiqarish»).", "warn");
+}
+window.addEventListener("hashchange", () => { applyView(); window.scrollTo({ top: 0 }); });
 
 async function login(opts = {}) {
   const msg = $("loginMsg");
@@ -169,11 +214,12 @@ if (window.ethereum) {
 }
 
 // ---------- Universitetni ro'yxatga olish (server) ----------
-async function registerContract(address, block) {
+async function registerContract(address, block, replaces = "") {
   const message = [
     "Diplom reyestri: universitetni ro'yxatga olish",
     `Kontrakt: ${address}`,
     `Blok: ${block || 0}`,
+    ...(replaces ? [`Almashtiradi: ${replaces}`] : []),
     `Vaqt: ${new Date().toISOString()}`,
   ].join("\n");
   const signature = await wallet.signer.signMessage(message);
@@ -204,6 +250,8 @@ $("deployBtn").onclick = async () => {
   const taken = getUniversities().find((u) => u.universityName?.toLowerCase() === name.toLowerCase() && u.owner?.toLowerCase() !== wallet.address.toLowerCase());
   if (taken) return showMsg(msg, `«${esc(name)}» nomli universitet boshqa akkaunt bilan ro'yxatdan o'tgan. Boshqa nom kiriting.`, "warn");
   let address = "";
+  const mode = contractMode;
+  const replaces = mode === "replace" && current ? current.contractAddress : "";
   try {
     $("deployBtn").disabled = true;
     setStep(1, "active");
@@ -228,13 +276,15 @@ $("deployBtn").onclick = async () => {
 
     setStep(2, "active");
     showMsg(msg, "2/2 — Universitetlar ro'yxatiga qo'shish: MetaMask'da xabarni imzolang (bepul, tranzaksiya emas)…", "info");
-    await registerContract(address, receipt.blockNumber);
+    await registerContract(address, receipt.blockNumber, replaces);
     setStep(2, "done");
     manageOpen = false;
     showMsg(msg, "");
+    $("uniName").value = "";
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     await refresh(address);
     showMsg($("sessionMsg"), `<b>Tayyor!</b> «${esc(name)}» ro'yxatdan o'tdi: ${link(`address/${address}`, shortHex(address))}.
-      Endi diplom kiritishingiz mumkin. Universitet sahifasi: <a href="${universityUrl(address)}">ochish</a>.`, "ok");
+      Endi <a href="#yaratish">diplom yaratishingiz</a> mumkin. Universitet sahifasi: <a href="${universityUrl(address)}">ochish</a>.`, "ok");
   } catch (e) {
     showMsg(msg, errText(e) + (address
       ? `<br><br>Kontrakt chiqarildi (<span class="mono">${address}</span>), lekin ro'yxatga qo'shilmadi. Pastdagi «Qo'shish» tugmasi bilan qayta urinib ko'ring.`
@@ -278,7 +328,8 @@ $("useContractBtn").onclick = async () => {
 
 $("manageBtn").onclick = () => {
   manageOpen = !manageOpen;
-  $("contractCard").hidden = !manageOpen;
+  if (currentView()) history.replaceState(null, "", location.pathname + location.search);
+  applyView();
   if (manageOpen) $("contractCard").scrollIntoView({ behavior: "smooth", block: "start" });
 };
 $("uniSwitch").onchange = () => refresh($("uniSwitch").value);
@@ -345,24 +396,26 @@ async function refresh(preferred = null) {
       <dt>Ro'yxat</dt><dd>${current.source === "local" ? '<span class="pill bad">faqat shu brauzerda</span>' : '<span class="pill ok">universitetlar ro\'yxatida</span>'}</dd>`;
   }
 
-  // Ro'yxatdan o'tish / yangi kontraktga o'tish
-  const setup = role === "new" || role === "old";
+  // Ro'yxatdan o'tish / yangi kontraktga o'tish (matnlar va ko'rinish — applyView)
   $("manageBtn").hidden = role !== "owner";
-  $("contractCard").hidden = !(setup || (role === "owner" && manageOpen));
-  $("contractTitle").textContent = role === "new" ? "Universitetni ro'yxatdan o'tkazish" : "Yangi kontraktga o'tish";
-  $("deployBtn").textContent = role === "new" ? "Ro'yxatdan o'tish" : "Yangi kontrakt chiqarish";
-  const warn = [];
-  if (role !== "new") warn.push("Yangi kontrakt chiqarilsa, joriy kontrakt arxivga o'tadi: undagi diplomlar haqiqiyligicha qoladi va arxiv bo'limida ko'rinadi.");
-  if (!serverAvailable()) warn.push("Server (API) topilmadi: universitet faqat shu brauzerdagi ro'yxatga qo'shiladi. Saytning Vercel'dagi manzilidan foydalaning.");
-  showMsg($("deployWarn"), warn.join("<br>"), "warn");
-  if (!$("uniName").value && universityName) $("uniName").value = universityName;
-  if (setup) { setStep(1, null); setStep(2, null); }
+  if (role === "new" || role === "old") { setStep(1, null); setStep(2, null); }
+  applyView();
 
   // Diplom kiritish va ro'yxat
   $("issueCard").hidden = role !== "owner";
   $("listCard").hidden = role !== "owner";
+  $("statsBox").hidden = role !== "owner";
   if (role === "owner") {
     allDiplomas = await listAll(c);
+    const yearNow = new Date().getFullYear();
+    const issuedThisYear = allDiplomas.filter(({ d }) => new Date(Number(d.issuedAt) * 1000).getFullYear() === yearNow).length;
+    $("statsBox").innerHTML = [
+      ["📜", "s-blue", allDiplomas.length, "Jami diplomlar"],
+      ["✅", "s-green", allDiplomas.filter(({ d }) => !d.revoked).length, "Haqiqiy"],
+      ["⛔", "s-red", allDiplomas.filter(({ d }) => d.revoked).length, "Bekor qilingan"],
+      ["📅", "s-amber", issuedThisYear, `${yearNow}-yilda kiritilgan`],
+      ["📎", "s-violet", allDiplomas.filter(({ d }) => d.documentURI).length, "PDF havolasi bilan"],
+    ].map(([i, cl, v, l]) => `<div class="stat"><div class="s-ico ${cl}">${i}</div><div><div class="s-val">${v}</div><div class="s-lbl">${l}</div></div></div>`).join("");
     renderList();
     if (!numTouched || !$("fNum").value) proposeNumber();
   }
