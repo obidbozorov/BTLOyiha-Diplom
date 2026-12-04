@@ -6,9 +6,29 @@ export { ethers, CONFIG, ARTIFACT };
 
 const LS_KEY = "diplom.contract";
 
-/** Kontrakt manzili: config.js ustuvor, bo'lmasa shu brauzerda saqlangan (sinov uchun). */
+// ---------- Faol kontrakt: config.js → server reyestri (/api/config) → brauzer (zaxira) ----------
+let remote = null; // { contractAddress, deployBlock, source }
+
+/** Server reyestridan faol kontraktni yuklaydi. API bo'lmasa (lokal statik server) jim o'tadi. */
+export async function loadRemoteConfig() {
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch("/api/config", { cache: "no-store", signal: ctrl.signal });
+    clearTimeout(t);
+    const data = await res.json();
+    remote = data?.ok ? data : null;
+  } catch {
+    remote = null;
+  }
+  return remote;
+}
+export const serverAvailable = () => remote !== null;
+await loadRemoteConfig();
+
+/** Kontrakt manzili: config.js ustuvor, keyin server reyestri, keyin shu brauzerda saqlangani. */
 export function getContractAddress() {
-  const a = (CONFIG.contractAddress || localStorage.getItem(LS_KEY) || "").trim();
+  const a = (CONFIG.contractAddress || remote?.contractAddress || localStorage.getItem(LS_KEY) || "").trim();
   return ethers.isAddress(a) ? ethers.getAddress(a) : "";
 }
 export function saveLocalContract(address, block) {
@@ -19,13 +39,14 @@ export function clearLocalContract() {
   localStorage.removeItem(LS_KEY);
   localStorage.removeItem(LS_KEY + ".block");
 }
-/** Manzil qayerdan olinganini bildiradi: "config", "local" yoki "". */
+/** Manzil qayerdan olinganini bildiradi: "config", "server", "local" yoki "". */
 export function contractSource() {
   if (ethers.isAddress((CONFIG.contractAddress || "").trim())) return "config";
+  if (ethers.isAddress(remote?.contractAddress || "")) return "server";
   return ethers.isAddress((localStorage.getItem(LS_KEY) || "").trim()) ? "local" : "";
 }
 export function getDeployBlock() {
-  return CONFIG.deployBlock || Number(localStorage.getItem(LS_KEY + ".block") || 0);
+  return CONFIG.deployBlock || remote?.deployBlock || Number(localStorage.getItem(LS_KEY + ".block") || 0);
 }
 
 let readProvider;

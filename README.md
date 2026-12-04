@@ -53,18 +53,17 @@ Diplom raqami: `<B|M|D>-<yil>-<000001>` shaklida avtomatik taklif qilinadi (dara
 Vercel → loyiha → **Storage** → **Create** → **Blob** → loyihaga ulang (**Connect**).
 `BLOB_READ_WRITE_TOKEN` o'zgaruvchisi avtomatik qo'shiladi. Keyin **Redeploy** qiling.
 
-### 3. Kontraktni joylash (bir marta)
+### 3. Kirish va kontrakt chiqarish (bir marta)
 
-1. `https://btloyiha-diplom.vercel.app/admin` → **MetaMask'ga ulanish**.
-2. Universitet nomini yozing → **Joylash** → MetaMask'da tasdiqlang.
-3. Chiqqan manzil va blok raqamini `public/js/config.js` ga yozing va qayta deploy qiling:
+1. `https://btloyiha-diplom.vercel.app/admin` → **MetaMask orqali kirish**.
+2. Reyestr hali yo'q bo'lsa, panel **Yangi kontrakt chiqarish** bo'limini ochadi: universitet nomi → **Kontrakt chiqarish**.
+   1. MetaMask'da tranzaksiyani tasdiqlang (kontrakt joylanadi);
+   2. MetaMask'da xabarni imzolang (bepul) — kontrakt **saytga avtomatik ulanadi** (manzil Vercel Blob'dagi `system/contract.json` da saqlanadi).
+3. Tayyor: hech qanday faylni tahrirlash yoki qayta deploy qilish kerak emas.
 
-   ```js
-   contractAddress: "0x…",
-   deployBlock: 1234567,
-   ```
-
-   Shu qadamgacha manzil faqat sizning brauzeringizda saqlanadi va PDF yuklash (server) ishlamaydi.
+Kontraktni keyin almashtirish (panel → **Kontraktni boshqarish**) faqat joriy kontrakt egasiga ruxsat etilgan.
+Ixtiyoriy: Vercel'da `ADMIN_ADDRESS` muhit o'zgaruvchisi berilsa, kontraktni faqat shu akkaunt ulay oladi.
+`public/js/config.js` dagi `contractAddress` to'ldirilsa, u ustuvor bo'ladi (server reyestri ishlatilmaydi).
 
 ### 4. Vercel'ga joylash
 

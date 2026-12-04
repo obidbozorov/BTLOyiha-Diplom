@@ -20,49 +20,70 @@
     <h1>Universitet paneli</h1>
     <p class="lead">Diplomlarni faqat kontrakt egasi bo'lgan universitet akkaunti (MetaMask, Sepolia tarmog'i) kirita oladi.</p>
 
-    <!-- Hamyon -->
-    <div class="card">
+    <!-- ===== KIRISH ===== -->
+    <div class="card login" id="loginCard">
+      <div class="login-icon">🎓</div>
+      <h2>Universitet akkaunti bilan kirish</h2>
+      <p class="muted">Panelga universitetning MetaMask akkaunti orqali kiriladi. Parol kerak emas — akkauntingiz kontrakt egasi ekani blokcheyndan tekshiriladi.</p>
+      <button id="loginBtn" class="big">🦊 MetaMask orqali kirish</button>
+      <div id="loginMsg" class="msg" hidden></div>
+      <details class="muted" style="margin-top:16px;text-align:left">
+        <summary>MetaMask yo'qmi yoki birinchi marta kiryapsizmi?</summary>
+        <ol style="margin:8px 0 0;padding-left:20px">
+          <li>Brauzerga <a href="https://metamask.io" target="_blank" rel="noopener">MetaMask</a> o'rnating va akkaunt yarating.</li>
+          <li>Sepolia test ETH oling (Google Cloud Web3 / Alchemy faucet).</li>
+          <li>«MetaMask orqali kirish» ni bosing. Reyestr hali yaratilmagan bo'lsa, panel sizga yangi kontrakt chiqarishni taklif qiladi.</li>
+        </ol>
+      </details>
+    </div>
+
+    <!-- ===== SESSIYA ===== -->
+    <div class="card" id="sessionCard" hidden>
       <div class="row" style="justify-content:space-between">
         <div>
-          <h2 style="margin:0">Hamyon</h2>
-          <div class="muted" id="walletInfo">Ulanmagan</div>
+          <div class="muted">Kirgan akkaunt</div>
+          <div class="mono" id="sessionAddr"></div>
+          <div id="sessionRole" style="margin-top:4px"></div>
         </div>
         <div class="row">
-          <button id="connectBtn">MetaMask'ga ulanish</button>
-          <button class="secondary" id="reconnectBtn" hidden title="MetaMask'da boshqa akkauntni tanlash">Qayta ulanish</button>
-          <button class="secondary" id="disconnectBtn" hidden>Uzish</button>
+          <button class="secondary" id="switchBtn" title="MetaMask'da boshqa akkauntni tanlash">Akkauntni almashtirish</button>
+          <button class="secondary" id="logoutBtn">Chiqish</button>
         </div>
       </div>
-      <div id="walletMsg" class="msg" hidden></div>
+      <div id="sessionMsg" class="msg" hidden></div>
     </div>
 
-    <!-- Kontraktga ulanish -->
-    <div class="card">
-      <h2>Kontraktga ulanish</h2>
-      <p class="muted" style="margin-top:-6px">Joriy kontrakt: <span class="mono" id="currentContract">—</span> <span class="muted" id="contractSource"></span></p>
-      <div class="row">
-        <input id="contractInput" placeholder="Mavjud kontrakt manzili: 0x…" autocomplete="off" spellcheck="false" />
-        <button class="secondary" id="useContractBtn">Ulanish</button>
-        <button class="secondary" id="clearContractBtn" title="Shu brauzerda saqlangan manzilni o'chirish">Tozalash</button>
+    <!-- ===== REYESTR ===== -->
+    <div class="card" id="registryCard" hidden>
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Reyestr</h2>
+        <button class="secondary small" id="manageBtn" hidden>Kontraktni boshqarish</button>
       </div>
-      <div id="contractMsg" class="msg" hidden></div>
+      <dl class="fields" id="registryInfo" style="margin-top:14px"></dl>
     </div>
 
-    <!-- Kontraktni joylash -->
-    <div class="card" id="deployCard" hidden>
-      <h2>1. Kontraktni Sepolia'ga joylash</h2>
-      <p class="muted" style="margin-top:-6px">Bir marta bajariladi. Joylagan akkaunt kontrakt egasi — ya'ni diplom kirita oladigan yagona akkaunt bo'ladi. Test ETH uchun Sepolia faucet'idan foydalaning.</p>
+    <!-- ===== KONTRAKTNI BOSHQARISH ===== -->
+    <div class="card" id="contractCard" hidden>
+      <h2>Yangi kontrakt chiqarish</h2>
+      <p class="muted" style="margin-top:-6px">Sepolia'da yangi diplom reyestri yaratiladi va <b>saytga avtomatik ulanadi</b> — hech qanday faylni tahrirlash kerak emas. Kirgan akkauntingiz kontrakt egasi bo'ladi.</p>
+      <ol class="steps-inline">
+        <li id="st1">Kontraktni joylash <span class="muted">(tranzaksiya, test ETH)</span></li>
+        <li id="st2">Saytga ulash <span class="muted">(bepul imzo)</span></li>
+      </ol>
       <div class="row">
         <input id="uniName" placeholder="Universitet nomi, masalan: O'zbekiston Milliy universiteti" />
-        <button id="deployBtn">Joylash</button>
+        <button id="deployBtn">Kontrakt chiqarish</button>
       </div>
-      <div id="deployMsg" class="msg" hidden></div>
-    </div>
+      <div id="deployWarn" class="msg warn" hidden></div>
 
-    <!-- Reyestr holati -->
-    <div class="card" id="registryCard" hidden>
-      <h2>Reyestr</h2>
-      <dl class="fields" id="registryInfo"></dl>
+      <hr style="border:0;border-top:1px solid var(--line);margin:22px 0" />
+      <h2>Mavjud kontraktni saytga ulash</h2>
+      <p class="muted" style="margin-top:-6px">Kontrakt avval chiqarilgan bo'lsa, manzilini kiriting. Ulay oladigan yagona akkaunt — shu kontraktning egasi.</p>
+      <div class="row">
+        <input id="contractInput" placeholder="Kontrakt manzili: 0x…" autocomplete="off" spellcheck="false" />
+        <button class="secondary" id="useContractBtn">Ulash</button>
+      </div>
+      <div id="contractMsg" class="msg" hidden></div>
     </div>
 
     <!-- Diplom kiritish -->
