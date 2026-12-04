@@ -4,50 +4,59 @@ import { ARTIFACT } from "./artifact.js";
 
 export { ethers, CONFIG, ARTIFACT };
 
-const LS_KEY = "diplom.contract";
+// ---------- Universitetlar ro'yxati ----------
+// Manba: server (/api/universities). Server bo'lmasa (lokal statik sinov): config.js + shu brauzerda
+// qo'shilgan kontraktlar, ma'lumotlari to'g'ridan-to'g'ri blokcheyndan o'qiladi.
+const LS_LOCAL = "diplom.localUniversities";
+let universities = []; // [{ contractAddress, universityName, owner, totalDiplomas, archived, source }]
+let apiOk = false;
 
-// ---------- Faol kontrakt: config.js → server reyestri (/api/config) → brauzer (zaxira) ----------
-let remote = null; // { contractAddress, deployBlock, source }
+const addr = (a) => (ethers.isAddress(a || "") ? ethers.getAddress(a) : "");
+const localAddrs = () => { try { return JSON.parse(localStorage.getItem(LS_LOCAL) || "[]"); } catch { return []; } };
 
-/** Server reyestridan faol kontraktni yuklaydi. API bo'lmasa (lokal statik server) jim o'tadi. */
-export async function loadRemoteConfig() {
+export async function loadUniversities() {
+  let list = null;
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch("/api/config", { cache: "no-store", signal: ctrl.signal });
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch("/api/universities", { cache: "no-store", signal: ctrl.signal });
     clearTimeout(t);
     const data = await res.json();
-    remote = data?.ok ? data : null;
-  } catch {
-    remote = null;
+    if (data?.ok) list = data.universities;
+  } catch { /* API yo'q */ }
+  apiOk = Array.isArray(list);
+  if (!apiOk) {
+    const addrs = [...new Set([CONFIG.contractAddress, ...localAddrs()].map(addr).filter(Boolean))];
+    list = await Promise.all(addrs.map(async (a) => {
+      try {
+        const c = await getReadContract(a);
+        const [universityName, owner, total] = await Promise.all([c.universityName(), c.owner(), c.totalDiplomas()]);
+        return { contractAddress: a, universityName, owner, totalDiplomas: Number(total), source: a === addr(CONFIG.contractAddress) ? "config" : "local" };
+      } catch {
+        return { contractAddress: a, universityName: "", owner: "", totalDiplomas: null, unreachable: true };
+      }
+    }));
   }
-  return remote;
+  universities = list.map((u) => ({ ...u, contractAddress: addr(u.contractAddress) })).filter((u) => u.contractAddress);
+  return universities;
 }
-export const serverAvailable = () => remote !== null;
-await loadRemoteConfig();
 
-/** Kontrakt manzili: config.js ustuvor, keyin server reyestri, keyin shu brauzerda saqlangani. */
-export function getContractAddress() {
-  const a = (CONFIG.contractAddress || remote?.contractAddress || localStorage.getItem(LS_KEY) || "").trim();
-  return ethers.isAddress(a) ? ethers.getAddress(a) : "";
+export const serverAvailable = () => apiOk;
+/** Faol universitetlar (archived: true — arxivdagilari bilan). */
+export const getUniversities = ({ archived = false } = {}) => universities.filter((u) => archived || !u.archived);
+export function findUniversity(a) {
+  const k = addr(a).toLowerCase();
+  return k ? universities.find((u) => u.contractAddress.toLowerCase() === k) || null : null;
 }
-export function saveLocalContract(address, block) {
-  localStorage.setItem(LS_KEY, address);
-  localStorage.setItem(LS_KEY + ".block", String(block || 0));
+/** Server yo'q paytida kontraktni shu brauzerdagi ro'yxatga qo'shish (lokal sinov uchun). */
+export function addLocalUniversity(a) {
+  localStorage.setItem(LS_LOCAL, JSON.stringify([...new Set([...localAddrs(), addr(a)])]));
 }
-export function clearLocalContract() {
-  localStorage.removeItem(LS_KEY);
-  localStorage.removeItem(LS_KEY + ".block");
+/** Asosiy kontrakt: config.js dagi yoki ro'yxatdagi birinchisi. */
+export function defaultContract() {
+  return addr(CONFIG.contractAddress) || getUniversities()[0]?.contractAddress || "";
 }
-/** Manzil qayerdan olinganini bildiradi: "config", "server", "local" yoki "". */
-export function contractSource() {
-  if (ethers.isAddress((CONFIG.contractAddress || "").trim())) return "config";
-  if (ethers.isAddress(remote?.contractAddress || "")) return "server";
-  return ethers.isAddress((localStorage.getItem(LS_KEY) || "").trim()) ? "local" : "";
-}
-export function getDeployBlock() {
-  return CONFIG.deployBlock || remote?.deployBlock || Number(localStorage.getItem(LS_KEY + ".block") || 0);
-}
+export const getContractAddress = defaultContract;
 
 let readProvider;
 /** MetaMask'siz o'qish uchun provider (ishlaydigan birinchi RPC). */
@@ -75,15 +84,42 @@ export async function isCurrentVersion(contract) {
   }
 }
 
-export async function getReadContract() {
-  const addr = getContractAddress();
-  if (!addr) throw new Error("Kontrakt manzili sozlanmagan (public/js/config.js).");
-  return new ethers.Contract(addr, ARTIFACT.abi, await getReadProvider());
+export async function getReadContract(address = defaultContract()) {
+  if (!ethers.isAddress(address || "")) throw new Error("Universitet kontrakti tanlanmagan.");
+  return new ethers.Contract(address, ARTIFACT.abi, await getReadProvider());
 }
 
-/** MetaMask'ga ulanish va Sepolia'ga o'tkazish. */
+// ---------- Mobil qurilmalar: MetaMask ilovasiga yo'naltirish ----------
+export const isMobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+/** Joriy sahifani MetaMask ilovasining ichki brauzerida ochadigan havola. */
+export function metamaskAppLink(url = location.href) {
+  const u = new URL(url);
+  return `https://metamask.app.link/dapp/${u.host}${u.pathname}${u.search}`;
+}
+/** MetaMask ichki brauzerida window.ethereum biroz kechroq paydo bo'lishi mumkin — kutamiz. */
+export function waitForEthereum(ms = 2500) {
+  if (window.ethereum) return Promise.resolve(window.ethereum);
+  return new Promise((resolve) => {
+    const done = () => resolve(window.ethereum || null);
+    window.addEventListener("ethereum#initialized", done, { once: true });
+    setTimeout(done, ms);
+  });
+}
+
+/** MetaMask'ga ulanish va Sepolia'ga o'tkazish. Telefonda MetaMask bo'lmasa — ilovaga yo'naltiradi. */
 export async function connectWallet({ select = false, silent = false } = {}) {
-  if (!window.ethereum) throw new Error("MetaMask topilmadi. Uni o'rnating: https://metamask.io");
+  await waitForEthereum(silent ? 1500 : 2500);
+  if (!window.ethereum) {
+    if (silent) return null;
+    if (isMobile()) {
+      window.location.href = metamaskAppLink();
+      throw Object.assign(
+        new Error(`MetaMask ilovasi ochilmoqda… Ochilmasa, <a href="${metamaskAppLink()}">shu havolani bosing</a> yoki ilovani o'rnating: <a href="https://metamask.io/download/" target="_blank" rel="noopener">metamask.io</a>.`),
+        { code: "METAMASK_REDIRECT" }
+      );
+    }
+    throw new Error(`MetaMask topilmadi. Brauzerga kengaytmani o'rnating: <a href="https://metamask.io/download/" target="_blank" rel="noopener">metamask.io</a>.`);
+  }
   if (silent) {
     // Avval ruxsat berilgan bo'lsa, oynasiz ulanish (sahifa yangilanganda)
     const accounts = await window.ethereum.request({ method: "eth_accounts" });
@@ -139,15 +175,19 @@ export async function sha256File(file) {
 export function siteBase() {
   return (CONFIG.siteUrl || window.location.origin).replace(/\/+$/, "");
 }
-export function verifyUrl(id) {
-  return `${siteBase()}/verify?id=${id}`;
+/** Diplomni tekshirish havolasi: universitet kontrakti + diplom identifikatori. */
+export function verifyUrl(id, contract) {
+  return `${siteBase()}/verify?c=${contract}&id=${id}`;
 }
-/** Diplom PDF fayli manzili: https://btloyiha-diplom.vercel.app/a/<raqam>.pdf */
-export function pdfPathname(num) {
-  return `${CONFIG.pdfPath.replace(/^\/|\/$/g, "")}/${normalizeNumber(num)}.pdf`;
+export function universityUrl(contract) {
+  return `/university?c=${contract}`;
 }
-export function pdfUrl(num) {
-  return `${siteBase()}/${pdfPathname(num)}`;
+/** Diplom PDF fayli: https://btloyiha-diplom.vercel.app/a/<kontrakt>/<raqam>.pdf */
+export function pdfPathname(num, contract) {
+  return `${CONFIG.pdfPath.replace(/^\/|\/$/g, "")}/${String(contract).toLowerCase()}/${normalizeNumber(num)}.pdf`;
+}
+export function pdfUrl(num, contract) {
+  return `${siteBase()}/${pdfPathname(num, contract)}`;
 }
 /** Diplom raqamida faqat harf, raqam, "-", "_", "." bo'lishi mumkin (fayl nomi ham bo'ladi). */
 export function isValidNumber(num) {
@@ -168,16 +208,12 @@ export async function listAll(contract, max = 5000) {
 }
 
 /**
- * Diplom raqami (to'liq yoki qismi), identifikator yoki F.I.Sh. bo'yicha qidirish.
- * To'liq raqam topilsa — faqat o'sha qaytadi.
- */
-/**
  * Tekshiruvchi kiritgan matnni tahlil qiladi:
- *  - diplom havolasi: https://…/verify?id=0x…, …/verify?n=RAQAM, …/d/0x…
- *  - PDF havolasi:    https://…/a/RAQAM.pdf
+ *  - diplom havolasi: https://…/verify?c=0x…&id=0x…, …/verify?n=RAQAM, …/d/0x…
+ *  - PDF havolasi:    https://…/a/<kontrakt>/RAQAM.pdf  (yoki eski …/a/RAQAM.pdf)
  *  - identifikator:   0x… (64 belgi)
  *  - aks holda: diplom raqami yoki F.I.Sh.
- * Natija: { id } | { number } | { text }
+ * Natija: { id } | { number } | { text } (+ contract, agar havolada universitet ko'rsatilgan bo'lsa)
  */
 export function parseDiplomaInput(input) {
   const s = String(input || "").trim();
@@ -188,43 +224,60 @@ export function parseDiplomaInput(input) {
   if (looksLikeUrl) {
     try {
       const u = new URL(/^https?:\/\//i.test(s) ? s : s.startsWith("/") ? location.origin + s : "https://" + s);
+      const contract = addr(u.searchParams.get("c")) || addr((u.pathname.match(/\/(0x[0-9a-fA-F]{40})\/[^/]+\.pdf$/i) || [])[1]) || undefined;
       const id = u.searchParams.get("id");
-      if (id && HEX.test(id)) return { id: id.toLowerCase() };
+      if (id && HEX.test(id)) return { id: id.toLowerCase(), contract };
       const n = u.searchParams.get("n");
-      if (n) return { number: normalizeNumber(n) };
+      if (n) return { number: normalizeNumber(n), contract };
       const d = u.pathname.match(/\/d\/(0x[0-9a-fA-F]{64})/);
-      if (d) return { id: d[1].toLowerCase() };
+      if (d) return { id: d[1].toLowerCase(), contract };
       const pdf = u.pathname.match(/\/([^/]+)\.pdf$/i);
-      if (pdf) return { number: normalizeNumber(decodeURIComponent(pdf[1])) };
+      if (pdf) return { number: normalizeNumber(decodeURIComponent(pdf[1])), contract };
+      if (contract && /\/university/.test(u.pathname)) return { university: contract };
     } catch { /* oddiy matn sifatida davom etadi */ }
     return { text: s, badUrl: true };
   }
   return { text: s };
 }
 
-export async function searchDiplomas(contract, query, all = null) {
-  const parsed = parseDiplomaInput(query);
+/** Bitta universitet kontraktida qidirish. */
+async function searchIn(c, parsed) {
   if (parsed.id) {
-    const [d, ok] = await contract.getDiploma(parsed.id);
+    const [d, ok] = await c.getDiploma(parsed.id);
     return ok ? [{ id: parsed.id, d, exact: true }] : [];
   }
   if (parsed.number) {
     const id = idFromNumber(parsed.number);
-    const [d, ok] = await contract.getDiploma(id);
+    const [d, ok] = await c.getDiploma(id);
     return ok ? [{ id, d, exact: true }] : [];
   }
-  if (parsed.badUrl) return [];
   const q = parsed.text;
   if (!q) return [];
   const exactId = idFromNumber(q);
-  const [d, ok] = await contract.getDiploma(exactId);
+  const [d, ok] = await c.getDiploma(exactId);
   if (ok) return [{ id: exactId, d, exact: true }];
-
   const nq = normalizeNumber(q), lq = q.toLowerCase();
-  all = all || (await listAll(contract));
-  return all
+  return (await listAll(c))
     .filter(({ d }) => d.diplomaNumber.includes(nq) || d.studentName.toLowerCase().includes(lq))
     .reverse();
+}
+
+/**
+ * Diplom qidirish: barcha universitetlarda (yoki { contract } — faqat bittasida).
+ * Natija: [{ id, d, exact, contract, university }]
+ */
+export async function searchDiplomas(query, { contract = null } = {}) {
+  const parsed = parseDiplomaInput(query);
+  if (parsed.badUrl || parsed.university) return [];
+  const targets = parsed.contract ? [parsed.contract] : contract ? [addr(contract)] : getUniversities({ archived: true }).map((u) => u.contractAddress);
+  const results = [];
+  await Promise.all(targets.map(async (a) => {
+    try {
+      const found = await searchIn(await getReadContract(a), parsed);
+      for (const f of found) results.push({ ...f, contract: a, university: findUniversity(a) });
+    } catch { /* bu kontraktni o'qib bo'lmadi */ }
+  }));
+  return results.sort((x, y) => (y.exact ? 1 : 0) - (x.exact ? 1 : 0));
 }
 
 /** Daraja va yil bo'yicha keyingi bo'sh diplom raqamini taklif qiladi (B-2026-000001). */
@@ -323,3 +376,18 @@ export function showMsg(el, text, type = "info") {
   el.innerHTML = text;
   el.hidden = !text;
 }
+
+// ---------- Kirish sessiyasi (sarlavhada ko'rsatish uchun) ----------
+const SESSION_KEY = "diplom.session";
+/** { address, contract, universityName } yoki null */
+export function getSession() {
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; }
+}
+export function setSession(s) {
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
+  window.dispatchEvent(new Event("diplom-session"));
+}
+
+// Ro'yxat modul yuklanganda bir marta olinadi (barcha funksiyalar e'lon qilingandan keyin)
+await loadUniversities();

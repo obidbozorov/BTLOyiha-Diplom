@@ -11,7 +11,7 @@
   <header class="top">
     <div class="wrap">
       <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
-      <nav><a href="/" class="active">Tekshirish</a><a href="/admin">Universitet</a></nav>
+      <nav id="nav"><a href="/">Tekshirish</a><a href="/university">Universitetlar</a><a href="/admin">Kirish</a></nav>
     </div>
   </header>
 
@@ -38,9 +38,10 @@
   </main>
   <footer>Ma'lumot Ethereum Sepolia tarmog'idan to'g'ridan-to'g'ri o'qildi</footer>
 
+  <script type="module" src="/js/header.js"></script>
   <script type="module">
     import {
-      CONFIG, getContractAddress, getReadContract, issueInfo,
+      ethers, CONFIG, getReadContract, issueInfo, getUniversities, findUniversity, universityUrl, shortHex,
       idFromNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
       esc, fmtDate, isZeroHash, showMsg,
     } from "/js/common.js";
@@ -52,6 +53,8 @@
 
     const params = new URLSearchParams(location.search);
     let id = (params.get("id") || "").trim();
+    const cParam = params.get("c") || "";
+    let contractAddr = ethers.isAddress(cParam) ? ethers.getAddress(cParam) : "";
     if (!id) id = (location.pathname.match(/\/d\/(0x[0-9a-fA-F]{64})/) || [])[1] || ""; // qisqa havola: /d/0x…
     if (!id && params.get("n")) id = idFromNumber(params.get("n"));
 
@@ -64,14 +67,32 @@
         result.innerHTML = `<div class="card">${status("warn", "?", "Identifikator ko'rsatilmagan", "Quyida diplom raqamini kiriting.")}</div>`;
         return;
       }
-      if (!getContractAddress()) {
-        result.innerHTML = `<div class="card">${status("warn", "!", "Reyestr sozlanmagan", "Kontrakt manzili hali kiritilmagan.")}</div>`;
-        return;
+      // Havolada universitet ko'rsatilmagan bo'lsa (eski havolalar) — barcha universitetlardan qidiramiz
+      if (!contractAddr) {
+        const list = getUniversities({ archived: true });
+        if (!list.length) {
+          result.innerHTML = `<div class="card">${status("warn", "!", "Reyestr sozlanmagan", "Hali birorta universitet ro'yxatdan o'tmagan.")}</div>`;
+          return;
+        }
+        for (const u of list) {
+          try {
+            const [, ok] = await (await getReadContract(u.contractAddress)).getDiploma(id);
+            if (ok) { contractAddr = u.contractAddress; break; }
+          } catch { /* keyingisi */ }
+        }
+        if (!contractAddr) {
+          const n = params.get("n");
+          result.innerHTML = `<div class="card">${status("bad", "✕", "Diplom reyestrda topilmadi",
+            `${n ? `«${esc(n)}» raqamli ` : ""}diplom ro'yxatdan o'tgan birorta universitet tomonidan blokcheynga kiritilmagan. Bu diplom haqiqiy emas bo'lishi mumkin.`)}
+            <p class="mono muted">ID: ${esc(id)}</p></div>`;
+          return;
+        }
       }
+      const reg = findUniversity(contractAddr);
 
       let contract, d, exists, university;
       try {
-        contract = await getReadContract();
+        contract = await getReadContract(contractAddr);
         [[d, exists], university] = await Promise.all([contract.getDiploma(id), contract.universityName()]);
       } catch (e) {
         result.innerHTML = `<div class="card">${status("warn", "!", "Tarmoqqa ulanishda xato", esc(e.shortMessage || e.message))}</div>`;
@@ -86,19 +107,22 @@
         return;
       }
 
+      const regNote = !reg
+        ? `<div class="msg err" style="margin:0 0 14px"><b>Diqqat:</b> bu diplom ro'yxatdan o'tmagan kontraktda (<span class="mono">${shortHex(contractAddr)}</span>). «${esc(university)}» nomi tasdiqlanmagan — soxta bo'lishi mumkin.</div>`
+        : reg.archived ? `<div class="msg info" style="margin:0 0 14px">Diplom universitetning arxivdagi kontraktida saqlangan — u haqiqiyligicha qoladi.</div>` : "";
       const head = d.revoked
         ? status("bad", "✕", "Diplom BEKOR QILINGAN", `Sabab: ${esc(d.revokeReason || "ko'rsatilmagan")}`)
         : status("ok", "✓", "Diplom haqiqiy", `${esc(university)} tomonidan berilgan va blokcheynda tasdiqlangan.`);
 
-      const url = verifyUrl(id);
+      const url = verifyUrl(id, contractAddr);
       const bn = Number(d.issuedBlock);
       result.innerHTML = `
         <div class="card">
-          ${head}
+          ${regNote}${head}
           <div class="diploma">
             <dl class="fields">
               <dt>F.I.Sh.</dt><dd>${esc(d.studentName)}</dd>
-              <dt>Universitet</dt><dd>${esc(university)}</dd>
+              <dt>Universitet</dt><dd><a href="${universityUrl(contractAddr)}">${esc(university)}</a> ${reg ? `<span class="pill ok">ro'yxatdan o'tgan</span>` : `<span class="pill bad">ro'yxatda yo'q</span>`}</dd>
               <dt>Daraja</dt><dd>${esc(d.degree)}</dd>
               <dt>Yo'nalish</dt><dd>${esc(d.specialty)}</dd>
               <dt>Diplom raqami</dt><dd>${esc(d.diplomaNumber)}</dd>
@@ -165,7 +189,7 @@
           <dt>Tranzaksiya</dt><dd class="mono">${ex(`tx/${txHash}`, txHash)}</dd>
           <dt>Yuboruvchi</dt><dd class="mono">${ex(`address/${receipt.from}`, receipt.from)} <span class="muted">(universitet akkaunti)</span></dd>
           <dt>Gaz sarfi</dt><dd>${receipt.gasUsed.toLocaleString("uz-UZ")}</dd>` : ""}
-          <dt>Kontrakt</dt><dd class="mono">${ex(`address/${getContractAddress()}`, getContractAddress())}</dd>`;
+          <dt>Kontrakt</dt><dd class="mono">${ex(`address/${contractAddr}`, contractAddr)}</dd>`;
       } catch (e) {
         el.innerHTML = `<dt>Blok raqami</dt><dd>${ex(`block/${bn}`, `#${bn}`)}</dd><dt>Xato</dt><dd>${esc(e.shortMessage || e.message)}</dd>`;
       }

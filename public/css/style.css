@@ -31,8 +31,28 @@ header.top {
 header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; }
 .logo { font-weight: 700; font-size: 18px; text-decoration: none; color: var(--text); display: flex; gap: 10px; align-items: center; }
 .logo span.dot { width: 28px; height: 28px; border-radius: 8px; background: var(--brand); display: inline-grid; place-items: center; color: #fff; font-size: 15px; }
-nav a { margin-left: 18px; text-decoration: none; color: var(--muted); font-weight: 500; }
-nav a.active, nav a:hover { color: var(--brand); }
+nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
+nav > a:not(.btn):not(.uni-chip) { text-decoration: none; color: var(--muted); font-weight: 500; }
+nav > a.active:not(.btn), nav > a:not(.btn):not(.uni-chip):hover { color: var(--brand); }
+nav .login-btn { padding: 8px 18px; }
+.uni-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); text-decoration: none; border: 1px solid #bfe6cf; max-width: 280px; }
+.uni-chip .uni-ico { width: 28px; height: 28px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-size: 16px; flex: none; }
+.uni-chip .uni-txt { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.uni-chip b { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uni-chip small { font-size: 11px; font-family: ui-monospace, Consolas, monospace; }
+@media (max-width: 640px) {
+  header.top .wrap { flex-wrap: wrap; }
+  nav { gap: 10px; width: 100%; justify-content: flex-start; }
+  .uni-chip { max-width: 100%; }
+}
+
+/* Universitetlar kartochkalari */
+.uni-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.uni-card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; text-decoration: none; color: var(--text); transition: border-color .15s, box-shadow .15s; }
+.uni-card:hover { border-color: var(--brand); box-shadow: 0 4px 16px rgba(31, 79, 209, .10); }
+.uni-card .name { font-weight: 700; font-size: 16px; margin: 6px 0 4px; }
+.uni-card .count { font-size: 26px; font-weight: 700; color: var(--brand); }
+.uni-card .more { color: var(--brand); font-weight: 600; font-size: 14px; margin-top: 8px; }
 .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
 main.wrap { padding-top: 28px; padding-bottom: 60px; }
 h1 { font-size: 28px; margin: 0 0 6px; }
@@ -47,7 +67,7 @@ p.lead { color: var(--muted); margin: 0 0 24px; }
 }
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
 .grid .full { grid-column: 1 / -1; }
-@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } nav a { margin-left: 10px; } }
+@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
 input, select {
   width: 100%;

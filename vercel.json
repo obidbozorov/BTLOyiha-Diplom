@@ -5,6 +5,7 @@
   "cleanUrls": true,
   "rewrites": [
     { "source": "/d/:id", "destination": "/verify?id=:id" },
+    { "source": "/a/:c/:file", "destination": "/api/a?c=:c&file=:file" },
     { "source": "/a/:file", "destination": "/api/a?file=:file" }
   ],
   "headers": [

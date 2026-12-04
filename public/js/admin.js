@@ -1,9 +1,9 @@
 import {
-  ethers, CONFIG, ARTIFACT, getContractAddress, saveLocalContract, getReadContract,
-  connectWallet, normalizeNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
-  esc, fmtDate, errText, showMsg, idFromNumber, isValidNumber, pdfPathname, pdfUrl,
-  listAll, suggestNumber, isCurrentVersion, clearLocalContract, contractSource,
-  loadRemoteConfig, serverAvailable,
+  ethers, CONFIG, ARTIFACT, getReadContract, connectWallet, normalizeNumber, sha256File,
+  verifyUrl, drawQR, downloadCanvas, esc, fmtDate, errText, showMsg, idFromNumber, isValidNumber,
+  pdfPathname, pdfUrl, listAll, suggestNumber, isCurrentVersion, loadUniversities, getUniversities,
+  serverAvailable, addLocalUniversity, universityUrl, getSession, setSession, shortHex,
+  isMobile, metamaskAppLink,
 } from "./common.js";
 import { renderDiploma, diplomaPdf } from "./diploma.js";
 
@@ -12,12 +12,16 @@ const ZERO = ethers.ZeroHash;
 const OTHER = "__other";
 
 let wallet = null;        // { signer, address }
-let owner = "";
+let myUnis = [];          // shu akkauntga tegishli universitetlar (faol)
+let current = null;       // tanlangan universitet: { contractAddress, universityName, owner }
+let role = "none";        // none | owner | old | new
 let universityName = "";
-let allDiplomas = [];     // [{ id, d }] — tarmoqdagi barcha diplomlar
+let allDiplomas = [];     // [{ id, d }] — tanlangan universitetning diplomlari
 let numTouched = false;   // foydalanuvchi raqamni qo'lda o'zgartirdimi
+let manageOpen = false;   // "Yangi kontraktga o'tish" bo'limi ochiqmi
 
-const isOwner = () => wallet && owner && wallet.address.toLowerCase() === owner.toLowerCase();
+const contractAddr = () => current?.contractAddress || "";
+const isOwner = () => role === "owner";
 const link = (path, text) => `<a href="${CONFIG.explorer}/${path}" target="_blank" rel="noopener">${text}</a>`;
 
 // ---------- Forma: boshlang'ich qiymatlar ----------
@@ -47,17 +51,16 @@ function proposeNumber() {
 let numTimer;
 function onNumberChange() {
   const num = normalizeNumber($("fNum").value);
-  $("pdfUrlHint").textContent = num && isValidNumber(num) ? `Havola: ${pdfUrl(num)}` : "";
+  $("pdfUrlHint").textContent = num && isValidNumber(num) && contractAddr() ? `Havola: ${pdfUrl(num, contractAddr())}` : "";
   const hint = $("numHint");
   clearTimeout(numTimer);
   if (!num) return (hint.textContent = "");
   if (!isValidNumber(num)) return (hint.innerHTML = `<span style="color:var(--bad)">— noto'g'ri belgilar</span>`);
-  const known = allDiplomas.some(({ d }) => d.diplomaNumber === num);
-  if (known) return (hint.innerHTML = `<span style="color:var(--bad)">— band</span>`);
+  if (allDiplomas.some(({ d }) => d.diplomaNumber === num)) return (hint.innerHTML = `<span style="color:var(--bad)">— band</span>`);
   hint.textContent = "— tekshirilmoqda…";
   numTimer = setTimeout(async () => {
     try {
-      const [, exists] = await (await getReadContract()).getDiploma(idFromNumber(num));
+      const [, exists] = await (await getReadContract(contractAddr())).getDiploma(idFromNumber(num));
       if (normalizeNumber($("fNum").value) !== num) return;
       hint.innerHTML = exists ? `<span style="color:var(--bad)">— band</span>` : `<span style="color:var(--ok)">— bo'sh ✓</span>`;
     } catch { hint.textContent = ""; }
@@ -90,7 +93,7 @@ function formData() {
     rector: $("fRector").value.trim(),
     issuedDate: new Date(),
     id,
-    url: verifyUrl(id),
+    url: verifyUrl(id, contractAddr()),
   };
 }
 
@@ -103,9 +106,12 @@ $("previewBtn").onclick = () => {
   $("previewBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
 };
 
-// ---------- Kirish / sessiya ----------
-const SESSION = "diplom.session"; // sessionStorage: panelga kirilganmi
-let manageOpen = false;           // "Kontraktni boshqarish" ochiqmi
+// ---------- Kirish / chiqish ----------
+// Telefonda MetaMask kengaytmasi yo'q — sayt MetaMask ilovasining ichki brauzerida ochiladi
+if (isMobile() && !window.ethereum) {
+  $("mobileHint").hidden = false;
+  $("openAppBtn").href = metamaskAppLink();
+}
 
 function showView() {
   const inside = !!wallet;
@@ -124,24 +130,26 @@ async function login(opts = {}) {
     const w = await connectWallet(opts);
     if (!w) return false;
     wallet = w;
-    sessionStorage.setItem(SESSION, "1");
     showMsg(msg, "");
     await refresh();
     return true;
   } catch (e) {
-    if (!opts.silent) showMsg(msg, errText(e), "err");
+    if (!opts.silent) showMsg(msg, errText(e), e.code === "METAMASK_REDIRECT" ? "info" : "err");
     return false;
   } finally {
     $("loginBtn").disabled = false;
   }
 }
 
-function logout(message) {
+function logout(message, { keepSession = false } = {}) {
   wallet = null;
-  owner = "";
+  current = null;
+  role = "none";
   manageOpen = false;
-  sessionStorage.removeItem(SESSION);
-  window.ethereum?.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] }).catch(() => {});
+  if (!keepSession) {
+    setSession(null);
+    window.ethereum?.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] }).catch(() => {});
+  }
   showView();
   showMsg($("loginMsg"), message || "", "info");
 }
@@ -149,6 +157,8 @@ function logout(message) {
 $("loginBtn").onclick = () => login();
 $("switchBtn").onclick = () => login({ select: true });
 $("logoutBtn").onclick = () => logout("Paneldan chiqdingiz.");
+// Sarlavhadagi "Chiqish" bosilsa
+window.addEventListener("diplom-session", () => { if (wallet && !getSession()) logout("Paneldan chiqdingiz.", { keepSession: true }); });
 if (window.ethereum) {
   window.ethereum.on?.("accountsChanged", (acc) => {
     if (!wallet) return;
@@ -158,16 +168,16 @@ if (window.ethereum) {
   window.ethereum.on?.("chainChanged", () => location.reload());
 }
 
-// ---------- Kontraktni saytga ulash (server reyestri) ----------
+// ---------- Universitetni ro'yxatga olish (server) ----------
 async function registerContract(address, block) {
   const message = [
-    "Diplom reyestri: kontraktni saytga ulash",
+    "Diplom reyestri: universitetni ro'yxatga olish",
     `Kontrakt: ${address}`,
     `Blok: ${block || 0}`,
     `Vaqt: ${new Date().toISOString()}`,
   ].join("\n");
   const signature = await wallet.signer.signMessage(message);
-  const res = await fetch("/api/config", {
+  const res = await fetch("/api/universities", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ message, signature }),
@@ -175,9 +185,8 @@ async function registerContract(address, block) {
   let data = {};
   try { data = await res.json(); } catch { /* API yo'q */ }
   if (!res.ok || !data.ok) throw new Error(data.error || `Server javobi: ${res.status}`);
-  await loadRemoteConfig();
-  clearLocalContract(); // endi manzil serverda — brauzerdagi zaxira kerak emas
-  return data;
+  await loadUniversities();
+  return data.university;
 }
 
 const setStep = (n, state) => {
@@ -186,12 +195,14 @@ const setStep = (n, state) => {
   if (state) el.classList.add(state);
 };
 
-// ---------- Yangi kontrakt chiqarish ----------
+// ---------- Yangi kontrakt chiqarish (ro'yxatdan o'tish) ----------
 $("deployBtn").onclick = async () => {
-  const name = $("uniName").value.trim();
+  const name = $("uniName").value.trim().replace(/\s+/g, " ");
   const msg = $("contractMsg");
   if (!name) return showMsg(msg, "Universitet nomini kiriting.", "warn");
   if (!wallet) return showMsg(msg, "Avval panelga kiring.", "warn");
+  const taken = getUniversities().find((u) => u.universityName?.toLowerCase() === name.toLowerCase() && u.owner?.toLowerCase() !== wallet.address.toLowerCase());
+  if (taken) return showMsg(msg, `«${esc(name)}» nomli universitet boshqa akkaunt bilan ro'yxatdan o'tgan. Boshqa nom kiriting.`, "warn");
   let address = "";
   try {
     $("deployBtn").disabled = true;
@@ -204,26 +215,29 @@ $("deployBtn").onclick = async () => {
     showMsg(msg, `1/2 — Kontrakt joylanmoqda… ${link(`tx/${tx.hash}`, "tranzaksiya")}`, "info");
     const receipt = await tx.wait();
     address = await contract.getAddress();
-    saveLocalContract(address, receipt.blockNumber); // zaxira: server ishlamasa ham shu brauzerda ishlaydi
     setStep(1, "done");
 
     if (!serverAvailable()) {
-      showMsg(msg, `Kontrakt chiqarildi: <span class="mono">${address}</span>.<br>Server (API) topilmadi — kontrakt faqat shu brauzerga ulandi. Saytda (Vercel) panelni ochib, «Mavjud kontraktni ulash» orqali ulang.`, "warn");
+      addLocalUniversity(address);
+      await loadUniversities();
+      showMsg(msg, `Kontrakt chiqarildi: <span class="mono">${address}</span>. Server (API) topilmadi — universitet faqat shu brauzerdagi ro'yxatga qo'shildi.`, "warn");
+      manageOpen = false;
       await refresh();
       return;
     }
 
     setStep(2, "active");
-    showMsg(msg, "2/2 — Kontrakt saytga ulanmoqda: MetaMask'da xabarni imzolang (bepul, tranzaksiya emas)…", "info");
+    showMsg(msg, "2/2 — Universitetlar ro'yxatiga qo'shish: MetaMask'da xabarni imzolang (bepul, tranzaksiya emas)…", "info");
     await registerContract(address, receipt.blockNumber);
     setStep(2, "done");
     manageOpen = false;
-    await refresh();
-    showMsg($("sessionMsg"), `<b>Tayyor!</b> «${esc(name)}» reyestri chiqarildi va saytga ulandi:
-      ${link(`address/${address}`, address)}. Endi diplom kiritishingiz mumkin — sayt barcha foydalanuvchilar uchun shu kontraktdan foydalanadi.`, "ok");
+    showMsg(msg, "");
+    await refresh(address);
+    showMsg($("sessionMsg"), `<b>Tayyor!</b> «${esc(name)}» ro'yxatdan o'tdi: ${link(`address/${address}`, shortHex(address))}.
+      Endi diplom kiritishingiz mumkin. Universitet sahifasi: <a href="${universityUrl(address)}">ochish</a>.`, "ok");
   } catch (e) {
     showMsg(msg, errText(e) + (address
-      ? `<br><br>Kontrakt chiqarildi (<span class="mono">${address}</span>), lekin saytga ulanmadi. Pastdagi «Ulash» tugmasi bilan qayta urinib ko'ring.`
+      ? `<br><br>Kontrakt chiqarildi (<span class="mono">${address}</span>), lekin ro'yxatga qo'shilmadi. Pastdagi «Qo'shish» tugmasi bilan qayta urinib ko'ring.`
       : ""), "err");
     if (address) $("contractInput").value = address;
     setStep(1, address ? "done" : null);
@@ -233,7 +247,7 @@ $("deployBtn").onclick = async () => {
   }
 };
 
-// ---------- Mavjud kontraktni ulash ----------
+// ---------- Mavjud kontraktni ro'yxatga qo'shish ----------
 $("useContractBtn").onclick = async () => {
   const msg = $("contractMsg");
   const a = $("contractInput").value.trim();
@@ -242,17 +256,19 @@ $("useContractBtn").onclick = async () => {
   try {
     $("useContractBtn").disabled = true;
     if (!serverAvailable()) {
-      saveLocalContract(address, 0);
-      showMsg(msg, "Server (API) topilmadi — kontrakt faqat shu brauzerga ulandi.", "warn");
-      await refresh();
+      addLocalUniversity(address);
+      await loadUniversities();
+      showMsg(msg, "Server (API) topilmadi — kontrakt faqat shu brauzerdagi ro'yxatga qo'shildi.", "warn");
+      await refresh(address);
       return;
     }
     showMsg(msg, "MetaMask'da xabarni imzolang (bepul)…", "info");
     await registerContract(address, 0);
     $("contractInput").value = "";
     manageOpen = false;
-    await refresh();
-    showMsg($("sessionMsg"), `Kontrakt saytga ulandi: ${link(`address/${address}`, address)}.`, "ok");
+    showMsg(msg, "");
+    await refresh(address);
+    showMsg($("sessionMsg"), `Universitet ro'yxatga qo'shildi: ${link(`address/${address}`, shortHex(address))}.`, "ok");
   } catch (e) {
     showMsg(msg, errText(e), "err");
   } finally {
@@ -265,100 +281,103 @@ $("manageBtn").onclick = () => {
   $("contractCard").hidden = !manageOpen;
   if (manageOpen) $("contractCard").scrollIntoView({ behavior: "smooth", block: "start" });
 };
+$("uniSwitch").onchange = () => refresh($("uniSwitch").value);
 
 // ---------- Holatni yangilash ----------
-const SOURCE_TEXT = {
-  server: "sayt reyestri (barcha foydalanuvchilar uchun)",
-  config: "public/js/config.js (kodda qat'iy yozilgan)",
-  local: "faqat shu brauzer — saytga ulanmagan!",
-};
+/** Shu akkauntga tegishli universitetlar (egasi blokcheynda tekshiriladi). */
+async function findMyUniversities() {
+  const me = wallet.address.toLowerCase();
+  const list = getUniversities();
+  const checked = await Promise.all(list.map(async (u) => {
+    try {
+      const c = await getReadContract(u.contractAddress);
+      const [owner, name] = await Promise.all([c.owner(), c.universityName()]);
+      return owner.toLowerCase() === me ? { ...u, owner, universityName: name, current: await isCurrentVersion(c) } : null;
+    } catch {
+      return null;
+    }
+  }));
+  return checked.filter(Boolean);
+}
 
-async function refresh() {
+async function refresh(preferred = null) {
   showView();
   if (!wallet) return;
-  $("sessionAddr").innerHTML = link(`address/${wallet.address}`, wallet.address);
+  $("sessionAddr").textContent = wallet.address;
 
-  const addr = getContractAddress();
-  const src = contractSource();
-  let role = "none"; // none | old | broken | owner | guest
-  let c = null, total = 0n;
-  if (addr) {
-    try {
-      c = await getReadContract();
-      let name, own;
-      [name, own, total] = await Promise.all([c.universityName(), c.owner(), c.totalDiplomas()]);
-      owner = own;
-      universityName = name;
-      role = !(await isCurrentVersion(c)) ? "old" : isOwner() ? "owner" : "guest";
-    } catch (e) {
-      role = "broken";
-      owner = "";
-    }
-  }
+  myUnis = await findMyUniversities();
+  const pick = preferred || contractAddr() || getSession()?.contract;
+  current = myUnis.find((u) => u.contractAddress.toLowerCase() === String(pick).toLowerCase()) || myUnis[0] || null;
+  role = !current ? "new" : current.current ? "owner" : "old";
+  universityName = current?.universityName || "";
+
+  // Sessiya va sarlavha: qaysi universitet kirgani
+  setSession({ address: wallet.address, contract: contractAddr(), universityName: universityName || "Ro'yxatdan o'tmagan" });
+  $("sessionUni").textContent = universityName || "Universitet ro'yxatdan o'tmagan";
+  $("uniSwitch").hidden = myUnis.length < 2;
+  $("uniSwitch").innerHTML = myUnis.map((u) => `<option value="${u.contractAddress}">${esc(u.universityName)} (${shortHex(u.contractAddress)})</option>`).join("");
+  if (current) $("uniSwitch").value = current.contractAddress;
 
   const ROLE = {
-    owner: '<span class="pill ok">Universitet akkaunti — kontrakt egasi</span>',
-    guest: `<span class="pill bad">Kontrakt egasi emas — faqat ko'rish</span>`,
-    none: '<span class="pill" style="background:#eef2fb;color:var(--brand)">Reyestr hali yaratilmagan</span>',
-    old: '<span class="pill bad">Ulangan kontrakt eski versiya</span>',
-    broken: '<span class="pill bad">Ulangan kontraktni o\'qib bo\'lmadi</span>',
+    owner: '<span class="pill ok">Universitet akkaunti — diplom kirita olasiz</span>',
+    old: '<span class="pill bad">Universitet kontrakti eski versiyada</span>',
+    new: '<span class="pill" style="background:#eef2fb;color:var(--brand)">Bu akkaunt hali universitet sifatida ro\'yxatdan o\'tmagan</span>',
   };
   $("sessionRole").innerHTML = ROLE[role];
   const sm = $("sessionMsg");
-  if (role === "guest")
-    showMsg(sm, `Diplom kiritish uchun kontrakt egasi akkauntiga kiring: <span class="mono">${owner}</span> — «Akkauntni almashtirish» tugmasini bosing.`, "warn");
-  else if (role === "none")
-    showMsg(sm, "Sayt hali birorta kontraktga ulanmagan. Quyida <b>yangi kontrakt chiqaring</b> — u saytga avtomatik ulanadi.", "info");
+  if (role === "new")
+    showMsg(sm, "Universitetingizni ro'yxatdan o'tkazing — quyida nomini yozib <b>«Ro'yxatdan o'tish»</b> ni bosing. Agar universitetingiz boshqa akkaunt bilan ro'yxatdan o'tgan bo'lsa, «Akkauntni almashtirish» orqali o'sha akkauntga kiring.", "info");
   else if (role === "old")
-    showMsg(sm, "Ulangan kontrakt eski versiyada (PDF havolasi va blok raqamini saqlay olmaydi). Quyida yangi kontrakt chiqaring.", "warn");
-  else if (role === "broken")
-    showMsg(sm, `Kontraktni o'qib bo'lmadi (<span class="mono">${addr}</span>). Tarmoqni tekshiring yoki yangi kontrakt chiqaring.`, "err");
-  else showMsg(sm, "");
+    showMsg(sm, "Universitet kontrakti eski versiyada (PDF havolasi va blok raqamini saqlay olmaydi). Quyida yangi kontrakt chiqaring — eskisi arxivga o'tadi.", "warn");
+  else if (sm.className.includes("info") || sm.className.includes("warn")) showMsg(sm, "");
 
   // Reyestr ma'lumotlari
-  $("registryCard").hidden = !(role === "owner" || role === "guest" || role === "old");
-  if (!$("registryCard").hidden) {
+  $("registryCard").hidden = !current;
+  let c = null, total = 0n;
+  if (current) {
+    c = await getReadContract(contractAddr());
+    total = await c.totalDiplomas().catch(() => 0n);
     $("registryInfo").innerHTML = `
-      <dt>Universitet</dt><dd>${esc(universityName)}</dd>
-      <dt>Kontrakt</dt><dd class="mono">${link(`address/${addr}`, addr)}</dd>
-      <dt>Egasi</dt><dd class="mono">${owner}</dd>
+      <dt>Universitet</dt><dd><a href="${universityUrl(contractAddr())}">${esc(universityName)}</a></dd>
+      <dt>Kontrakt</dt><dd class="mono">${link(`address/${contractAddr()}`, contractAddr())}</dd>
+      <dt>Universitet akkaunti</dt><dd class="mono">${current.owner}</dd>
       <dt>Diplomlar soni</dt><dd>${total}</dd>
-      <dt>Ulanish manbai</dt><dd>${src === "local" ? `<span class="pill bad">${SOURCE_TEXT.local}</span>` : esc(SOURCE_TEXT[src] || "")}</dd>`;
+      <dt>Ro'yxat</dt><dd>${current.source === "local" ? '<span class="pill bad">faqat shu brauzerda</span>' : '<span class="pill ok">universitetlar ro\'yxatida</span>'}</dd>`;
   }
 
-  // Kontraktni boshqarish: o'rnatish holatida doim, egasi uchun — tugma bilan
-  const setup = role === "none" || role === "old" || role === "broken";
+  // Ro'yxatdan o'tish / yangi kontraktga o'tish
+  const setup = role === "new" || role === "old";
   $("manageBtn").hidden = role !== "owner";
   $("contractCard").hidden = !(setup || (role === "owner" && manageOpen));
+  $("contractTitle").textContent = role === "new" ? "Universitetni ro'yxatdan o'tkazish" : "Yangi kontraktga o'tish";
+  $("deployBtn").textContent = role === "new" ? "Ro'yxatdan o'tish" : "Yangi kontrakt chiqarish";
   const warn = [];
-  if (role === "owner") warn.push("Diqqat: yangi kontrakt chiqarilsa, sayt yangi reyestrga o'tadi. Eski kontraktdagi diplomlar blokcheynda qoladi, lekin bu saytda ko'rinmaydi.");
-  if (src === "config") warn.push("Manzil public/js/config.js da qat'iy yozilgan — saytga ulash uchun u yerdagi contractAddress ni bo'sh qoldiring.");
-  if (!serverAvailable()) warn.push("Server (API) topilmadi: kontrakt faqat shu brauzerga ulanadi. Saytning Vercel'dagi manzilidan foydalaning.");
+  if (role !== "new") warn.push("Yangi kontrakt chiqarilsa, joriy kontrakt arxivga o'tadi: undagi diplomlar haqiqiyligicha qoladi va arxiv bo'limida ko'rinadi.");
+  if (!serverAvailable()) warn.push("Server (API) topilmadi: universitet faqat shu brauzerdagi ro'yxatga qo'shiladi. Saytning Vercel'dagi manzilidan foydalaning.");
   showMsg($("deployWarn"), warn.join("<br>"), "warn");
   if (!$("uniName").value && universityName) $("uniName").value = universityName;
   if (setup) { setStep(1, null); setStep(2, null); }
 
   // Diplom kiritish va ro'yxat
   $("issueCard").hidden = role !== "owner";
-  $("listCard").hidden = !(role === "owner" || role === "guest");
-  if (role === "owner" || role === "guest") {
+  $("listCard").hidden = role !== "owner";
+  if (role === "owner") {
     allDiplomas = await listAll(c);
     renderList();
-    if (role === "owner" && (!numTouched || !$("fNum").value)) proposeNumber();
+    if (!numTouched || !$("fNum").value) proposeNumber();
   }
 }
-
 
 // ---------- PDF ni saytga yuklash ----------
 async function uploadPdf(blob, num, hash) {
   const message = [
     "Diplom reyestri: PDF yuklash",
-    `Fayl: ${pdfPathname(num)}`,
+    `Fayl: ${pdfPathname(num, contractAddr())}`,
     `SHA-256: ${hash}`,
     `Vaqt: ${new Date().toISOString()}`,
   ].join("\n");
   const signature = await wallet.signer.signMessage(message);
-  const res = await fetch(`/api/upload?n=${encodeURIComponent(num)}`, {
+  const res = await fetch(`/api/upload?c=${contractAddr()}&n=${encodeURIComponent(num)}`, {
     method: "POST",
     headers: {
       "content-type": "application/pdf",
@@ -377,7 +396,7 @@ async function uploadPdf(blob, num, hash) {
 $("issueForm").onsubmit = async (e) => {
   e.preventDefault();
   const msg = $("issueMsg");
-  if (!isOwner()) return showMsg(msg, "Faqat kontrakt egasi diplom kirita oladi.", "err");
+  if (!isOwner()) return showMsg(msg, "Faqat universitet akkaunti diplom kirita oladi.", "err");
 
   const data = formData();
   const { studentName: name, degree, specialty: spec, diplomaNumber: num, graduationYear: year } = data;
@@ -390,7 +409,7 @@ $("issueForm").onsubmit = async (e) => {
   try {
     $("issueBtn").disabled = true;
     $("issued").hidden = true;
-    const c = new ethers.Contract(getContractAddress(), ARTIFACT.abi, wallet.signer);
+    const c = new ethers.Contract(contractAddr(), ARTIFACT.abi, wallet.signer);
     const id = await c.computeId(num);
     if (id !== data.id) throw new Error("Identifikator mos kelmadi.");
     const [, exists] = await c.getDiploma(id);
@@ -410,7 +429,7 @@ $("issueForm").onsubmit = async (e) => {
     }
     const docHash = await sha256File(pdfBlob);
 
-    // 2) PDF ni saytga joylash: https://…/a/<raqam>.pdf
+    // 2) PDF ni saytga joylash: https://…/a/<kontrakt>/<raqam>.pdf
     let documentURI = "";
     if ($("fUpload").checked) {
       showMsg(msg, "PDF saytga yuklanmoqda — MetaMask'da xabarni imzolang (bepul, tranzaksiya emas)…", "info");
@@ -492,7 +511,7 @@ function renderList() {
   const shown = rows.slice(0, 200);
   tbody.innerHTML = shown.map(({ id, d }) => `
     <tr>
-      <td class="mono"><a href="/verify?id=${id}" target="_blank">${esc(d.diplomaNumber)}</a>${d.documentURI ? `<div><a class="muted" href="${esc(d.documentURI)}" target="_blank">PDF</a></div>` : ""}</td>
+      <td class="mono"><a href="/verify?c=${contractAddr()}&id=${id}" target="_blank">${esc(d.diplomaNumber)}</a>${d.documentURI ? `<div><a class="muted" href="${esc(d.documentURI)}" target="_blank">PDF</a></div>` : ""}</td>
       <td>${esc(d.studentName)}<div class="muted">${fmtDate(d.issuedAt)}</div></td>
       <td>${esc(d.degree)} · ${d.graduationYear}<div class="muted">${esc(d.specialty)}</div></td>
       <td>${link(`block/${d.issuedBlock}`, `#${d.issuedBlock}`)}</td>
@@ -509,7 +528,7 @@ async function revoke(id, num) {
   if (reason === null) return;
   const msg = $("listMsg");
   try {
-    const c = new ethers.Contract(getContractAddress(), ARTIFACT.abi, wallet.signer);
+    const c = new ethers.Contract(contractAddr(), ARTIFACT.abi, wallet.signer);
     showMsg(msg, "MetaMask'da tasdiqlang…", "info");
     const tx = await c.revokeDiploma(id, reason.trim() || "Sabab ko'rsatilmagan");
     showMsg(msg, `Yozilmoqda… ${link(`tx/${tx.hash}`, "tranzaksiya")}`, "info");
@@ -521,7 +540,7 @@ async function revoke(id, num) {
   }
 }
 
-$("reloadBtn").onclick = refresh;
-// Sahifa yangilanganda: shu seansda kirilgan bo'lsa — avtomatik qayta kirish
-if (window.ethereum && sessionStorage.getItem(SESSION)) login({ silent: true }).then((ok) => { if (!ok) showView(); });
+$("reloadBtn").onclick = () => refresh();
+// Sahifa ochilganda: avval kirilgan bo'lsa — avtomatik qayta kirish (oynasiz)
+if (getSession()) login({ silent: true }).then((ok) => { if (!ok) showView(); });
 else showView();

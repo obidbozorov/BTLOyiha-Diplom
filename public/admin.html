@@ -12,13 +12,13 @@
   <header class="top">
     <div class="wrap">
       <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
-      <nav><a href="/">Tekshirish</a><a href="/admin" class="active">Universitet</a></nav>
+      <nav id="nav"><a href="/">Tekshirish</a><a href="/university">Universitetlar</a><a href="/admin">Kirish</a></nav>
     </div>
   </header>
 
   <main class="wrap">
     <h1>Universitet paneli</h1>
-    <p class="lead">Diplomlarni faqat kontrakt egasi bo'lgan universitet akkaunti (MetaMask, Sepolia tarmog'i) kirita oladi.</p>
+    <p class="lead">Har bir universitet o'z MetaMask akkaunti bilan kiradi va diplomlarni o'z kontraktiga (Sepolia) yozadi.</p>
 
     <!-- ===== KIRISH ===== -->
     <div class="card login" id="loginCard">
@@ -26,13 +26,18 @@
       <h2>Universitet akkaunti bilan kirish</h2>
       <p class="muted">Panelga universitetning MetaMask akkaunti orqali kiriladi. Parol kerak emas — akkauntingiz kontrakt egasi ekani blokcheyndan tekshiriladi.</p>
       <button id="loginBtn" class="big">🦊 MetaMask orqali kirish</button>
+      <div id="mobileHint" class="muted" hidden style="margin-top:12px">
+        Telefonda kirish MetaMask ilovasi ichida amalga oshiriladi.
+        <div style="margin-top:8px"><a class="btn secondary" id="openAppBtn" href="#">📱 MetaMask ilovasida ochish</a></div>
+      </div>
       <div id="loginMsg" class="msg" hidden></div>
       <details class="muted" style="margin-top:16px;text-align:left">
         <summary>MetaMask yo'qmi yoki birinchi marta kiryapsizmi?</summary>
         <ol style="margin:8px 0 0;padding-left:20px">
           <li>Brauzerga <a href="https://metamask.io" target="_blank" rel="noopener">MetaMask</a> o'rnating va akkaunt yarating.</li>
           <li>Sepolia test ETH oling (Google Cloud Web3 / Alchemy faucet).</li>
-          <li>«MetaMask orqali kirish» ni bosing. Reyestr hali yaratilmagan bo'lsa, panel sizga yangi kontrakt chiqarishni taklif qiladi.</li>
+          <li>Telefonda: MetaMask ilovasini o'rnating — «Kirish» tugmasi saytni ilova ichida ochadi.</li>
+          <li>«MetaMask orqali kirish» ni bosing. Universitetingiz hali ro'yxatda bo'lmasa, panel uni ro'yxatdan o'tkazishni taklif qiladi.</li>
         </ol>
       </details>
     </div>
@@ -40,10 +45,15 @@
     <!-- ===== SESSIYA ===== -->
     <div class="card" id="sessionCard" hidden>
       <div class="row" style="justify-content:space-between">
-        <div>
-          <div class="muted">Kirgan akkaunt</div>
-          <div class="mono" id="sessionAddr"></div>
-          <div id="sessionRole" style="margin-top:4px"></div>
+        <div style="display:flex;gap:14px;align-items:center;min-width:0">
+          <div class="login-icon" style="margin:0;font-size:38px">🎓</div>
+          <div style="min-width:0">
+            <div class="muted">Siz kirgan universitet</div>
+            <div id="sessionUni" style="font-size:20px;font-weight:700"></div>
+            <select id="uniSwitch" hidden style="margin-top:6px;width:auto"></select>
+            <div class="mono muted" id="sessionAddr" style="font-size:12px;margin-top:2px"></div>
+            <div id="sessionRole" style="margin-top:6px"></div>
+          </div>
         </div>
         <div class="row">
           <button class="secondary" id="switchBtn" title="MetaMask'da boshqa akkauntni tanlash">Akkauntni almashtirish</button>
@@ -57,31 +67,31 @@
     <div class="card" id="registryCard" hidden>
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">Reyestr</h2>
-        <button class="secondary small" id="manageBtn" hidden>Kontraktni boshqarish</button>
+        <button class="secondary small" id="manageBtn" hidden>Yangi kontraktga o'tish</button>
       </div>
       <dl class="fields" id="registryInfo" style="margin-top:14px"></dl>
     </div>
 
     <!-- ===== KONTRAKTNI BOSHQARISH ===== -->
     <div class="card" id="contractCard" hidden>
-      <h2>Yangi kontrakt chiqarish</h2>
-      <p class="muted" style="margin-top:-6px">Sepolia'da yangi diplom reyestri yaratiladi va <b>saytga avtomatik ulanadi</b> — hech qanday faylni tahrirlash kerak emas. Kirgan akkauntingiz kontrakt egasi bo'ladi.</p>
+      <h2 id="contractTitle">Universitetni ro'yxatdan o'tkazish</h2>
+      <p class="muted" style="margin-top:-6px" id="contractLead">Sepolia'da universitetingiz uchun diplom reyestri (kontrakt) yaratiladi va <b>universitetlar ro'yxatiga avtomatik qo'shiladi</b>. Kirgan akkauntingiz universitet akkaunti bo'ladi.</p>
       <ol class="steps-inline">
         <li id="st1">Kontraktni joylash <span class="muted">(tranzaksiya, test ETH)</span></li>
-        <li id="st2">Saytga ulash <span class="muted">(bepul imzo)</span></li>
+        <li id="st2">Ro'yxatga qo'shish <span class="muted">(bepul imzo)</span></li>
       </ol>
       <div class="row">
         <input id="uniName" placeholder="Universitet nomi, masalan: O'zbekiston Milliy universiteti" />
-        <button id="deployBtn">Kontrakt chiqarish</button>
+        <button id="deployBtn">Ro'yxatdan o'tish</button>
       </div>
       <div id="deployWarn" class="msg warn" hidden></div>
 
       <hr style="border:0;border-top:1px solid var(--line);margin:22px 0" />
-      <h2>Mavjud kontraktni saytga ulash</h2>
-      <p class="muted" style="margin-top:-6px">Kontrakt avval chiqarilgan bo'lsa, manzilini kiriting. Ulay oladigan yagona akkaunt — shu kontraktning egasi.</p>
+      <h2>Mavjud kontraktni ro'yxatga qo'shish</h2>
+      <p class="muted" style="margin-top:-6px">Kontraktingiz avval chiqarilgan bo'lsa, manzilini kiriting. Qo'sha oladigan yagona akkaunt — shu kontraktning egasi.</p>
       <div class="row">
         <input id="contractInput" placeholder="Kontrakt manzili: 0x…" autocomplete="off" spellcheck="false" />
-        <button class="secondary" id="useContractBtn">Ulash</button>
+        <button class="secondary" id="useContractBtn">Qo'shish</button>
       </div>
       <div id="contractMsg" class="msg" hidden></div>
     </div>
@@ -161,6 +171,7 @@
   </main>
   <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
 
+  <script type="module" src="/js/header.js"></script>
   <script type="module" src="/js/admin.js"></script>
 </body>
 </html>

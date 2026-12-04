@@ -14,24 +14,18 @@ export const pdfDir = () => CONFIG.pdfPath.replace(/^\/|\/$/g, "");
 export const ACCESS_ORDER = process.env.BLOB_ACCESS ? [process.env.BLOB_ACCESS] : ["public", "private"];
 export const blobConfigured = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 
-// ---------- Kontrakt reyestri (faol kontrakt manzili Blob'da saqlanadi) ----------
-const REGISTRY_PATH = "system/contract.json";
+// ---------- Universitetlar ro'yxati (Blob: system/universities.json) ----------
+// Har bir universitet o'z DiplomaRegistry kontraktiga ega. Ro'yxat elementi:
+// { contractAddress, universityName, owner, deployBlock, addedAt, archived?, source? }
+const LIST_PATH = "system/universities.json";
+const LEGACY_PATH = "system/contract.json"; // oldingi versiyadagi yagona kontrakt
 
-/** Kod ichida qat'iy belgilangan manzil (CONTRACT_ADDRESS yoki config.js) — bo'lsa, u ustuvor. */
-export function fixedAddress() {
-  const a = (process.env.CONTRACT_ADDRESS || CONFIG.contractAddress || "").trim();
-  return ethers.isAddress(a) ? ethers.getAddress(a) : "";
-}
-
-export async function readRegistry() {
+async function readJson(path) {
   if (!blobConfigured()) return null;
   for (const access of ACCESS_ORDER) {
     try {
-      const r = await get(REGISTRY_PATH, { access, useCache: false });
-      if (r?.statusCode === 200) {
-        const data = JSON.parse(await new Response(r.stream).text());
-        if (ethers.isAddress(data?.contractAddress)) return data;
-      }
+      const r = await get(path, { access, useCache: false });
+      if (r?.statusCode === 200) return JSON.parse(await new Response(r.stream).text());
     } catch {
       /* keyingi access turi */
     }
@@ -39,12 +33,22 @@ export async function readRegistry() {
   return null;
 }
 
-export async function writeRegistry(data) {
+/** Blob'da saqlangan ro'yxat (config.js dagi kontraktsiz). */
+export async function readStoredList() {
+  const list = (await readJson(LIST_PATH))?.universities;
+  if (Array.isArray(list)) return list.filter((u) => ethers.isAddress(u?.contractAddress));
+  const legacy = await readJson(LEGACY_PATH);
+  return ethers.isAddress(legacy?.contractAddress)
+    ? [{ ...legacy, addedAt: legacy.updatedAt || null }]
+    : [];
+}
+
+export async function writeStoredList(universities) {
   if (!blobConfigured()) throw httpError(500, "Vercel Blob ulanmagan: Storage → Blob store yarating, loyihaga ulang va Redeploy qiling.");
   let lastErr;
   for (const access of ACCESS_ORDER) {
     try {
-      await put(REGISTRY_PATH, JSON.stringify(data, null, 2), {
+      await put(LIST_PATH, JSON.stringify({ universities, updatedAt: new Date().toISOString() }, null, 2), {
         access,
         contentType: "application/json",
         addRandomSuffix: false,
@@ -56,15 +60,38 @@ export async function writeRegistry(data) {
       lastErr = e;
     }
   }
-  throw httpError(500, "Reyestrni saqlab bo'lmadi: " + (lastErr?.message || lastErr));
+  throw httpError(500, "Ro'yxatni saqlab bo'lmadi: " + (lastErr?.message || lastErr));
 }
 
-/** Faol kontrakt: { address, deployBlock, source: "fixed" | "registry" } yoki null. */
-export async function activeContract() {
+/** Kodda yozilgan kontrakt (config.js yoki CONTRACT_ADDRESS) — ro'yxatda doim bo'ladi. */
+export function fixedAddress() {
+  const a = (process.env.CONTRACT_ADDRESS || CONFIG.contractAddress || "").trim();
+  return ethers.isAddress(a) ? ethers.getAddress(a) : "";
+}
+
+/** To'liq ro'yxat: config.js dagi kontrakt + Blob'dagilar (takrorlanmasdan). */
+export async function getUniversities() {
+  const stored = await readStoredList();
+  const out = [];
+  const seen = new Set();
   const fixed = fixedAddress();
-  if (fixed) return { address: fixed, deployBlock: CONFIG.deployBlock || 0, source: "fixed" };
-  const reg = await readRegistry();
-  return reg ? { address: ethers.getAddress(reg.contractAddress), deployBlock: reg.deployBlock || 0, source: "registry", updatedAt: reg.updatedAt } : null;
+  if (fixed) {
+    const s = stored.find((u) => u.contractAddress.toLowerCase() === fixed.toLowerCase());
+    out.push({ ...(s || {}), contractAddress: fixed, deployBlock: s?.deployBlock || CONFIG.deployBlock || 0, source: "config", archived: false });
+    seen.add(fixed.toLowerCase());
+  }
+  for (const u of stored) {
+    const k = u.contractAddress.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ ...u, contractAddress: ethers.getAddress(u.contractAddress), source: "registry" });
+  }
+  return out;
+}
+
+export async function findUniversity(address) {
+  if (!ethers.isAddress(address || "")) return null;
+  return (await getUniversities()).find((u) => u.contractAddress.toLowerCase() === address.toLowerCase()) || null;
 }
 
 export async function getProvider() {
@@ -81,10 +108,9 @@ export async function getProvider() {
   throw httpError(502, "Sepolia RPC ga ulanib bo'lmadi.");
 }
 
-export async function readContract(address = null) {
-  const addr = address || (await activeContract())?.address;
-  if (!addr) throw httpError(409, "Reyestr hali yaratilmagan: universitet panelida «Yangi kontrakt chiqarish» orqali kontrakt chiqaring.");
-  return new ethers.Contract(addr, ARTIFACT.abi, await getProvider());
+export async function readContract(address) {
+  if (!ethers.isAddress(address || "")) throw httpError(400, "Kontrakt manzili noto'g'ri.");
+  return new ethers.Contract(address, ARTIFACT.abi, await getProvider());
 }
 
 // ---------- Imzolangan xabarlar ----------

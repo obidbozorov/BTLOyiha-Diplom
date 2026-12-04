@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Universitetlar va diplomlar</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
+      <nav id="nav"><a href="/">Tekshirish</a><a href="/university">Universitetlar</a><a href="/admin">Kirish</a></nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <h1>Universitetlar</h1>
+    <p class="lead">Universitetni tanlang — u blokcheynga kiritgan barcha diplomlar ro'yxati ochiladi.</p>
+
+    <div class="card">
+      <label for="uniSel">Universitet</label>
+      <div class="row">
+        <select id="uniSel" style="flex:1;min-width:220px"></select>
+      </div>
+    </div>
+
+    <!-- Ro'yxat (universitet tanlanmagan) -->
+    <div id="listView" hidden>
+      <div class="uni-grid" id="uniGrid"></div>
+      <div id="archivedBox" hidden style="margin-top:24px">
+        <h2>Arxivdagi kontraktlar</h2>
+        <p class="muted" style="margin-top:-6px">Universitet yangi kontraktga o'tganda eskisi arxivga o'tadi. Undagi diplomlar haqiqiyligicha qoladi.</p>
+        <div class="uni-grid" id="archivedGrid"></div>
+      </div>
+    </div>
+
+    <!-- Tanlangan universitet -->
+    <div id="uniView" hidden>
+      <div class="card">
+        <div id="uniWarn" class="msg" hidden style="margin-top:0;margin-bottom:14px"></div>
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div>
+            <div class="muted">🎓 Universitet</div>
+            <h2 id="uniName" style="margin:2px 0 0;font-size:24px"></h2>
+          </div>
+          <div style="text-align:right">
+            <div class="count" id="uniCount" style="font-size:30px;font-weight:700;color:var(--brand)">—</div>
+            <div class="muted">ta diplom</div>
+          </div>
+        </div>
+        <dl class="fields" id="uniInfo" style="margin-top:16px"></dl>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h2 style="margin:0">Berilgan diplomlar</h2>
+          <span class="muted" id="shownCount"></span>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <input id="filter" type="search" placeholder="Ro'yxatni saralash: raqam yoki F.I.Sh…" autocomplete="off" />
+          <select id="degreeSel" style="width:auto">
+            <option value="">Barcha darajalar</option><option>Bakalavr</option><option>Magistr</option><option>Doktorantura (PhD)</option>
+          </select>
+          <select id="yearSel" style="width:auto"><option value="">Barcha yillar</option></select>
+        </div>
+        <div class="tablewrap" style="margin-top:12px">
+          <table>
+            <thead><tr><th>Diplom raqami</th><th>F.I.Sh.</th><th>Daraja / yo'nalish</th><th>Yil</th><th>Kiritilgan</th><th>Holat</th></tr></thead>
+            <tbody id="rows"><tr><td colspan="6" class="muted">Blokcheyndan o'qilmoqda…</td></tr></tbody>
+          </table>
+        </div>
+        <div style="text-align:center;margin-top:14px"><button class="secondary" id="moreBtn" hidden>Yana ko'rsatish</button></div>
+      </div>
+    </div>
+  </main>
+  <footer>Ma'lumot Ethereum Sepolia tarmog'idan to'g'ridan-to'g'ri o'qiladi</footer>
+
+  <script type="module" src="/js/header.js"></script>
+  <script type="module">
+    import {
+      ethers, CONFIG, getUniversities, findUniversity, getReadContract, listAll, universityUrl,
+      esc, fmtDate, shortHex, showMsg,
+    } from "/js/common.js";
+
+    const $ = (id) => document.getElementById(id);
+    const ex = (path, text) => `<a href="${CONFIG.explorer}/${path}" target="_blank" rel="noopener">${text}</a>`;
+    const PAGE = 50;
+
+    const all = getUniversities({ archived: true });
+    const active = all.filter((u) => !u.archived);
+    const cParam = new URLSearchParams(location.search).get("c") || "";
+    const selected = ethers.isAddress(cParam) ? ethers.getAddress(cParam) : "";
+
+    // Tanlov ro'yxati
+    $("uniSel").innerHTML = `<option value="">— Universitetni tanlang (${active.length}) —</option>` +
+      active.map((u) => `<option value="${u.contractAddress}">${esc(u.universityName || shortHex(u.contractAddress))} · ${u.totalDiplomas ?? "?"} ta diplom</option>`).join("") +
+      (all.length > active.length ? `<optgroup label="Arxiv">${all.filter((u) => u.archived).map((u) =>
+        `<option value="${u.contractAddress}">${esc(u.universityName || "")} (arxiv, ${shortHex(u.contractAddress)})</option>`).join("")}</optgroup>` : "");
+    if (selected && ![...$("uniSel").options].some((o) => o.value === selected))
+      $("uniSel").insertAdjacentHTML("beforeend", `<option value="${selected}">${shortHex(selected)} (ro'yxatda yo'q)</option>`);
+    $("uniSel").value = selected;
+    $("uniSel").onchange = () => { location.href = $("uniSel").value ? universityUrl($("uniSel").value) : "/university"; };
+
+    const card = (u) => `
+      <a class="uni-card" href="${universityUrl(u.contractAddress)}">
+        <div style="font-size:26px">🎓</div>
+        <div class="name">${esc(u.universityName || "Nomsiz universitet")}</div>
+        <div class="count">${u.totalDiplomas ?? "—"}</div>
+        <div class="muted">ta diplom · <span class="mono">${shortHex(u.contractAddress)}</span></div>
+        <div class="more">Diplomlarni ko'rish →</div>
+      </a>`;
+
+    if (!selected) {
+      $("listView").hidden = false;
+      $("uniGrid").innerHTML = active.length ? active.map(card).join("") : `<div class="card muted">Hali birorta universitet ro'yxatdan o'tmagan.</div>`;
+      const archived = all.filter((u) => u.archived);
+      if (archived.length) { $("archivedBox").hidden = false; $("archivedGrid").innerHTML = archived.map(card).join(""); }
+    } else {
+      showUniversity(selected);
+    }
+
+    async function showUniversity(addr) {
+      $("uniView").hidden = false;
+      const reg = findUniversity(addr);
+      if (!reg) showMsg($("uniWarn"), "<b>Diqqat:</b> bu kontrakt ro'yxatdan o'tgan universitetlar orasida yo'q. Undagi ma'lumotlarga ehtiyotkorlik bilan qarang.", "warn");
+      else if (reg.archived) showMsg($("uniWarn"), `Bu universitetning arxivdagi kontrakti. ${reg.replacedBy ? `Yangi kontrakt: <a href="${universityUrl(reg.replacedBy)}">${shortHex(reg.replacedBy)}</a>.` : ""}`, "info");
+
+      let c, items;
+      try {
+        c = await getReadContract(addr);
+        const [name, owner] = await Promise.all([c.universityName(), c.owner()]);
+        document.title = `${name} — diplomlar`;
+        $("uniName").textContent = name;
+        $("uniInfo").innerHTML = `
+          <dt>Kontrakt</dt><dd class="mono">${ex(`address/${addr}`, addr)}</dd>
+          <dt>Universitet akkaunti</dt><dd class="mono">${ex(`address/${owner}`, owner)}</dd>
+          ${reg?.addedAt ? `<dt>Ro'yxatga olingan</dt><dd>${new Date(reg.addedAt).toLocaleDateString("uz-UZ")}</dd>` : ""}`;
+        items = (await listAll(c)).reverse(); // eng yangisi birinchi
+      } catch (e) {
+        $("uniName").textContent = shortHex(addr);
+        $("rows").innerHTML = `<tr><td colspan="6">Kontraktni o'qib bo'lmadi: ${esc(e.shortMessage || e.message)}</td></tr>`;
+        return;
+      }
+      $("uniCount").textContent = items.length;
+
+      const years = [...new Set(items.map(({ d }) => Number(d.graduationYear)))].sort((a, b) => b - a);
+      $("yearSel").insertAdjacentHTML("beforeend", years.map((y) => `<option>${y}</option>`).join(""));
+
+      let limit = PAGE;
+      const render = () => {
+        const q = $("filter").value.trim(), nq = q.replace(/\s+/g, "").toUpperCase(), lq = q.toLowerCase();
+        const deg = $("degreeSel").value, yr = $("yearSel").value;
+        const rows = items.filter(({ d }) =>
+          (!q || d.diplomaNumber.includes(nq) || d.studentName.toLowerCase().includes(lq)) &&
+          (!deg || d.degree === deg) && (!yr || String(d.graduationYear) === yr));
+        $("shownCount").textContent = `${Math.min(limit, rows.length)} / ${rows.length}`;
+        $("rows").innerHTML = rows.length ? rows.slice(0, limit).map(({ id, d }) => `
+          <tr>
+            <td class="mono"><a href="/verify?c=${addr}&id=${id}">${esc(d.diplomaNumber)}</a></td>
+            <td>${esc(d.studentName)}</td>
+            <td>${esc(d.degree)}<div class="muted">${esc(d.specialty)}</div></td>
+            <td>${d.graduationYear}</td>
+            <td class="muted">${fmtDate(d.issuedAt)}<div>${ex(`block/${d.issuedBlock}`, `blok #${d.issuedBlock}`)}</div></td>
+            <td>${d.revoked ? '<span class="pill bad">Bekor qilingan</span>' : '<span class="pill ok">Haqiqiy</span>'}</td>
+          </tr>`).join("")
+          : `<tr><td colspan="6" class="muted">${items.length ? "Mos diplom topilmadi." : "Bu universitet hali diplom kiritmagan."}</td></tr>`;
+        $("moreBtn").hidden = rows.length <= limit;
+      };
+      $("filter").oninput = $("degreeSel").onchange = $("yearSel").onchange = () => { limit = PAGE; render(); };
+      $("moreBtn").onclick = () => { limit += PAGE; render(); };
+      render();
+    }
+  </script>
+</body>
+</html>

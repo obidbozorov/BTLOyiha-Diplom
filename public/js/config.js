@@ -1,9 +1,10 @@
 // ====== SOZLAMALAR ======
-// Kontrakt joylangandan keyin (admin sahifasida "Kontraktni joylash") chiqqan
-// manzilni shu yerga yozing va Vercel'ga qayta deploy qiling.
+// contractAddress — ixtiyoriy. Bo'sh qoldirilsa, sayt kontraktni server reyestridan
+// (/api/config) avtomatik oladi; uni universitet paneli "Kontrakt chiqarish" orqali yozadi.
+// Bu yerda yozilsa, u ustuvor bo'ladi va panel orqali almashtirib bo'lmaydi.
 export const CONFIG = {
-  contractAddress: "0x64CAD684Bb3f430978AaF8b2887DBfe83c1CfA1f", // masalan: "0x1234...abcd"
-  deployBlock: 0,      // kontrakt joylangan blok raqami (tranzaksiyalarni topish uchun)
+  contractAddress: "0x64CAD684Bb3f430978AaF8b2887DBfe83c1CfA1f", // PROFI UNIVERSITY reyestri (Sepolia)
+  deployBlock: 0,      // ixtiyoriy: blok raqami endi har bir diplomda saqlanadi
 
   chainId: 11155111,
   chainIdHex: "0xaa36a7",

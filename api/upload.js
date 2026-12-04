@@ -1,25 +1,28 @@
-// POST /api/upload?n=<diplom raqami>
-// Diplom PDF faylini Vercel Blob'ga <pdfPath>/<raqam>.pdf nomi bilan saqlaydi.
-// Faqat kontrakt egasi (universitet akkaunti) imzolagan so'rov qabul qilinadi.
+// POST /api/upload?c=<kontrakt>&n=<diplom raqami>
+// Diplom PDF faylini Vercel Blob'ga <pdfPath>/<kontrakt>/<raqam>.pdf nomi bilan saqlaydi.
+// Faqat ro'yxatdan o'tgan universitet kontraktining egasi imzolagan so'rov qabul qilinadi.
 import { createHash } from "node:crypto";
 import { put } from "@vercel/blob";
 import { ethers } from "ethers";
 import {
-  CONFIG, normalizeNumber, isValidNumber, pdfDir, readContract, httpError, json, ACCESS_ORDER,
+  CONFIG, normalizeNumber, isValidNumber, pdfDir, readContract, findUniversity, blobConfigured,
+  parseMessage, checkFresh, recoverSigner, httpError, json, ACCESS_ORDER,
 } from "./_lib.js";
 
 const MAX_BYTES = 4 * 1024 * 1024; // Vercel funksiyasi so'rov hajmi chegarasi ~4.5 MB
-const MAX_AGE_MS = 10 * 60 * 1000;
 
 export async function POST(request) {
   try {
-    // Token (BLOB_READ_WRITE_TOKEN) yoki OIDC orqali ulanish (BLOB_STORE_ID) — ikkalasi ham ishlaydi
-    if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID)
+    if (!blobConfigured())
       throw httpError(500, "Vercel Blob ulanmagan: Vercel → Storage → Blob store yarating va loyihaga ulang, so'ng Redeploy qiling.");
 
-    const num = normalizeNumber(new URL(request.url).searchParams.get("n"));
+    const params = new URL(request.url).searchParams;
+    const num = normalizeNumber(params.get("n"));
     if (!isValidNumber(num)) throw httpError(400, "Diplom raqami noto'g'ri.");
-    const pathname = `${pdfDir()}/${num}.pdf`;
+    const cParam = params.get("c") || "";
+    if (!ethers.isAddress(cParam)) throw httpError(400, "Kontrakt manzili ko'rsatilmagan.");
+    const contractAddress = ethers.getAddress(cParam);
+    const pathname = `${pdfDir()}/${contractAddress.toLowerCase()}/${num}.pdf`;
 
     const body = Buffer.from(await request.arrayBuffer());
     if (!body.length) throw httpError(400, "Fayl bo'sh.");
@@ -30,22 +33,15 @@ export async function POST(request) {
     // Imzolangan xabar: fayl yo'li, xeshi va vaqti
     const message = Buffer.from(request.headers.get("x-diplom-message") || "", "base64").toString("utf8");
     const signature = request.headers.get("x-diplom-signature") || "";
-    const fields = Object.fromEntries(
-      message.split("\n").map((l) => l.split(/:\s(.*)/s).slice(0, 2)).filter((p) => p.length === 2)
-    );
+    const fields = parseMessage(message);
     if (fields["Fayl"] !== pathname) throw httpError(400, "Imzodagi fayl nomi mos emas.");
     if ((fields["SHA-256"] || "").toLowerCase() !== sha256) throw httpError(400, "Imzodagi xesh fayl bilan mos emas.");
-    const t = Date.parse(fields["Vaqt"] || "");
-    if (!t || Math.abs(Date.now() - t) > MAX_AGE_MS) throw httpError(400, "Imzo muddati o'tgan. Qayta urinib ko'ring.");
+    checkFresh(fields["Vaqt"]);
+    const signer = recoverSigner(message, signature);
 
-    let signer;
-    try {
-      signer = ethers.verifyMessage(message, signature);
-    } catch {
-      throw httpError(401, "Imzo noto'g'ri.");
-    }
-
-    const contract = await readContract();
+    const uni = await findUniversity(contractAddress);
+    if (!uni) throw httpError(403, "Bu kontrakt ro'yxatdan o'tgan universitetlar orasida yo'q.");
+    const contract = await readContract(contractAddress);
     const owner = await contract.owner();
     if (signer.toLowerCase() !== owner.toLowerCase())
       throw httpError(403, "Faqat universitet akkaunti (kontrakt egasi) PDF yuklay oladi.");

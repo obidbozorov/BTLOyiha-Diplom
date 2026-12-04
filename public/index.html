@@ -10,26 +10,27 @@
   <header class="top">
     <div class="wrap">
       <a class="logo" href="/"><span class="dot">✓</span> Diplom reyestri</a>
-      <nav><a href="/" class="active">Tekshirish</a><a href="/admin">Universitet</a></nav>
+      <nav id="nav"><a href="/">Tekshirish</a><a href="/university">Universitetlar</a><a href="/admin">Kirish</a></nav>
     </div>
   </header>
 
   <main class="wrap">
     <h1>Diplomning haqiqiyligini tekshiring</h1>
-    <p class="lead">Diplomlar Ethereum Sepolia tarmog'idagi aqlli kontraktda saqlanadi. Ularni o'zgartirib yoki soxtalashtirib bo'lmaydi; tekshirish bepul va ro'yxatdan o'tishni talab qilmaydi.</p>
+    <p class="lead">Diplomlar Ethereum Sepolia tarmog'idagi aqlli kontraktlarda saqlanadi. Ularni o'zgartirib yoki soxtalashtirib bo'lmaydi; tekshirish bepul va ro'yxatdan o'tishni talab qilmaydi.</p>
 
     <div class="card">
       <h2>Diplomni tekshirish</h2>
       <form id="searchForm" class="row">
         <input id="q" name="q" type="search" placeholder="Diplom havolasi, raqami yoki F.I.Sh." autocomplete="off" spellcheck="false" required />
+        <select id="uniSel" style="width:auto;max-width:260px" title="Qaysi universitetda qidirish"></select>
         <button type="button" class="secondary" id="pasteBtn" title="Nusxalangan havolani qo'yish">Qo'yish</button>
         <button type="submit" id="searchBtn">Tekshirish</button>
       </form>
       <div class="muted" style="margin:10px 0 0">
         Quyidagilardan istalganini kiriting:
         <ul style="margin:6px 0 0;padding-left:20px">
-          <li>diplom havolasi — <span class="mono">https://btloyiha-diplom.vercel.app/verify?id=0x…</span></li>
-          <li>diplom PDF havolasi — <span class="mono">https://btloyiha-diplom.vercel.app/a/B-2026-000001.pdf</span></li>
+          <li>diplom havolasi — <span class="mono">https://btloyiha-diplom.vercel.app/verify?c=0x…&amp;id=0x…</span></li>
+          <li>diplom PDF havolasi — <span class="mono">https://btloyiha-diplom.vercel.app/a/0x…/B-2026-000001.pdf</span></li>
           <li>diplom raqami — <span class="mono">B-2026-000001</span> (yoki uning bir qismi), F.I.Sh., yoki <span class="mono">0x…</span> identifikator</li>
         </ul>
         QR kod bo'lsa, telefon kamerasi bilan skanerlang — havola tekshirish sahifasini darhol ochadi.
@@ -37,55 +38,77 @@
       <div id="searchMsg" class="msg" hidden></div>
       <div class="tablewrap" id="resultsBox" hidden style="margin-top:14px">
         <table>
-          <thead><tr><th>Diplom raqami</th><th>F.I.Sh.</th><th>Daraja / yo'nalish</th><th>Yil</th><th>Holat</th></tr></thead>
+          <thead><tr><th>Diplom raqami</th><th>F.I.Sh.</th><th>Universitet</th><th>Daraja / yo'nalish</th><th>Yil</th><th>Holat</th></tr></thead>
           <tbody id="results"></tbody>
         </table>
       </div>
     </div>
 
-    <ol class="steps">
-      <li><b>Universitet kiritadi</b><br /><span class="muted">Faqat universitetning MetaMask akkaunti (kontrakt egasi) diplom ma'lumotlarini va PDF xeshini tarmoqqa yozadi.</span></li>
-      <li><b>Havola va QR beriladi</b><br /><span class="muted">Har bir diplom uchun noyob havola va QR kod hosil qilinadi, uni diplomga bosib chiqarish mumkin.</span></li>
-      <li><b>Istalgan kishi tekshiradi</b><br /><span class="muted">Ish beruvchi havolani ochadi yoki QR ni skanerlaydi va ma'lumot to'g'ridan-to'g'ri blokcheyndan o'qiladi.</span></li>
-    </ol>
-
-    <div class="card" style="margin-top:20px">
-      <h2>Reyestr haqida</h2>
-      <dl class="fields" id="info"><dt>Holat</dt><dd class="muted">Yuklanmoqda…</dd></dl>
+    <div class="row" style="justify-content:space-between;margin:28px 0 12px">
+      <h2 style="margin:0">Universitetlar</h2>
+      <a href="/university">Barchasini ko'rish →</a>
     </div>
+    <div class="uni-grid" id="uniGrid"><div class="card muted">Yuklanmoqda…</div></div>
+
+    <ol class="steps" style="margin-top:28px">
+      <li><b>Universitet kiritadi</b><br /><span class="muted">Universitet o'z MetaMask akkaunti bilan kirib, diplom ma'lumotlari va PDF xeshini o'z kontraktiga yozadi.</span></li>
+      <li><b>Havola va QR beriladi</b><br /><span class="muted">Har bir diplom uchun noyob havola, QR kod va PDF fayl hosil qilinadi.</span></li>
+      <li><b>Istalgan kishi tekshiradi</b><br /><span class="muted">Universitetni tanlab diplomlarini ko'radi yoki havola/raqam bo'yicha tekshiradi — ma'lumot blokcheyndan o'qiladi.</span></li>
+    </ol>
   </main>
   <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
 
+  <script type="module" src="/js/header.js"></script>
   <script type="module">
-    import { CONFIG, getContractAddress, getReadContract, searchDiplomas, parseDiplomaInput, esc, showMsg } from "/js/common.js";
+    import { getUniversities, searchDiplomas, parseDiplomaInput, universityUrl, esc, showMsg, shortHex } from "/js/common.js";
 
     const $ = (id) => document.getElementById(id);
+    const unis = getUniversities();
+
+    // Universitetlar kartochkalari
+    $("uniGrid").innerHTML = unis.length
+      ? unis.map((u) => `
+          <a class="uni-card" href="${universityUrl(u.contractAddress)}">
+            <div style="font-size:26px">🎓</div>
+            <div class="name">${esc(u.universityName || "Nomsiz universitet")}</div>
+            <div class="count">${u.totalDiplomas ?? "—"}</div>
+            <div class="muted">ta diplom · kontrakt <span class="mono">${shortHex(u.contractAddress)}</span></div>
+            <div class="more">Diplomlarni ko'rish →</div>
+          </a>`).join("")
+      : `<div class="card muted">Hali birorta universitet ro'yxatdan o'tmagan. Universitetlar «Kirish» orqali ro'yxatdan o'tadi.</div>`;
+
+    // Qidiruv uchun universitet tanlovi
+    $("uniSel").innerHTML = `<option value="">Barcha universitetlar</option>` +
+      unis.map((u) => `<option value="${u.contractAddress}">${esc(u.universityName || shortHex(u.contractAddress))}</option>`).join("");
+    if (unis.length < 2) $("uniSel").hidden = true;
 
     async function runSearch(q) {
       const msg = $("searchMsg");
       $("resultsBox").hidden = true;
-      if (!getContractAddress()) return showMsg(msg, "Reyestr hali sozlanmagan.", "warn");
+      if (!unis.length) return showMsg(msg, "Hali birorta universitet ro'yxatdan o'tmagan.", "warn");
+      const p = parseDiplomaInput(q);
+      if (p.university) { location.href = universityUrl(p.university); return; }
       $("searchBtn").disabled = true;
       showMsg(msg, "Blokcheyndan qidirilmoqda…", "info");
       try {
-        const found = await searchDiplomas(await getReadContract(), q);
-        if (found.length === 1 && (found[0].exact || /^0x/i.test(q))) {
-          location.href = `/verify?id=${found[0].id}`;
+        const found = await searchDiplomas(q, { contract: $("uniSel").value || null });
+        if (found.length === 1 && found[0].exact) {
+          location.href = `/verify?c=${found[0].contract}&id=${found[0].id}`;
           return;
         }
         if (!found.length) {
-          const p = parseDiplomaInput(q);
           showMsg(msg,
-            p.badUrl ? `<b>Havola tanilmadi.</b> Diplom havolasi <span class="mono">…/verify?id=0x…</span> yoki <span class="mono">…/a/RAQAM.pdf</span> ko'rinishida bo'lishi kerak.`
+            p.badUrl ? `<b>Havola tanilmadi.</b> Diplom havolasi <span class="mono">…/verify?c=…&amp;id=0x…</span> yoki <span class="mono">…/a/…/RAQAM.pdf</span> ko'rinishida bo'lishi kerak.`
             : p.id || p.number ? `<b>Havoladagi diplom reyestrda topilmadi.</b> ${p.number ? `«${esc(p.number)}» raqamli diplom` : "Bu identifikatorli diplom"} blokcheynga kiritilmagan — u haqiqiy bo'lmasligi mumkin.`
             : `<b>«${esc(q)}» bo'yicha diplom topilmadi.</b> Bunday diplom reyestrga kiritilmagan — u haqiqiy bo'lmasligi mumkin.`, "err");
           return;
         }
         showMsg(msg, `${found.length} ta mos diplom topildi:`, "ok");
-        $("results").innerHTML = found.slice(0, 50).map(({ id, d }) => `
+        $("results").innerHTML = found.slice(0, 100).map(({ id, d, contract, university }) => `
           <tr>
-            <td class="mono"><a href="/verify?id=${id}">${esc(d.diplomaNumber)}</a></td>
+            <td class="mono"><a href="/verify?c=${contract}&id=${id}">${esc(d.diplomaNumber)}</a></td>
             <td>${esc(d.studentName)}</td>
+            <td><a href="${universityUrl(contract)}">${esc(university?.universityName || shortHex(contract))}</a></td>
             <td>${esc(d.degree)}<div class="muted">${esc(d.specialty)}</div></td>
             <td>${d.graduationYear}</td>
             <td>${d.revoked ? '<span class="pill bad">Bekor qilingan</span>' : '<span class="pill ok">Haqiqiy</span>'}</td>
@@ -110,29 +133,11 @@
         if (t) { $("q").value = t; $("searchForm").requestSubmit(); }
       } catch {
         $("q").focus();
-        showMsg($("searchMsg"), "Brauzer buferga kirishga ruxsat bermadi. Havolani maydonga Ctrl+V bilan qo'ying.", "warn");
+        showMsg($("searchMsg"), "Brauzer buferga kirishga ruxsat bermadi. Havolani maydonga qo'lda qo'ying.", "warn");
       }
     };
     const initial = new URLSearchParams(location.search).get("q");
     if (initial) { $("q").value = initial; runSearch(initial.trim()); }
-
-    const info = document.getElementById("info");
-    const addr = getContractAddress();
-    if (!addr) {
-      info.innerHTML = `<dt>Holat</dt><dd>Kontrakt hali sozlanmagan. Universitet sahifasida kontraktni joylang.</dd>`;
-    } else {
-      try {
-        const c = await getReadContract();
-        const [name, owner, total] = await Promise.all([c.universityName(), c.owner(), c.totalDiplomas()]);
-        info.innerHTML = `
-          <dt>Universitet</dt><dd>${esc(name)}</dd>
-          <dt>Kiritilgan diplomlar</dt><dd>${total}</dd>
-          <dt>Kontrakt</dt><dd class="mono"><a href="${CONFIG.explorer}/address/${addr}" target="_blank" rel="noopener">${addr}</a></dd>
-          <dt>Universitet akkaunti</dt><dd class="mono"><a href="${CONFIG.explorer}/address/${owner}" target="_blank" rel="noopener">${owner}</a></dd>`;
-      } catch (e) {
-        info.innerHTML = `<dt>Xato</dt><dd>${esc(e.message)}</dd>`;
-      }
-    }
   </script>
 </body>
 </html>
