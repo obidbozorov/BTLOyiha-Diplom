@@ -44,4 +44,5 @@ const vendor = path.join(pub, "vendor");
 fs.mkdirSync(vendor, { recursive: true });
 fs.copyFileSync(path.join(root, "node_modules/ethers/dist/ethers.min.js"), path.join(vendor, "ethers.min.js"));
 fs.copyFileSync(path.join(root, "node_modules/qrcode-generator/qrcode.js"), path.join(vendor, "qrcode.js"));
+fs.copyFileSync(path.join(root, "node_modules/jspdf/dist/jspdf.umd.min.js"), path.join(vendor, "jspdf.umd.min.js"));
 console.log("Kutubxonalar public/vendor ga ko'chirildi.");

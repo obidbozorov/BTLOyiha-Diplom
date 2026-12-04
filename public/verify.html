@@ -43,6 +43,7 @@
       normalizeNumber, idFromNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
       esc, fmtDate, isZeroHash, showMsg,
     } from "/js/common.js";
+    import { renderDiploma } from "/js/diploma.js";
 
     const $ = (id) => document.getElementById(id);
     const result = $("result");
@@ -128,8 +129,18 @@
               </div>
             </div>
           </div>
+        </div>
+        <div class="card">
+          <h2>Diplom ko'rinishi</h2>
+          <p class="muted" style="margin-top:-6px">Blokcheyndagi ma'lumotlar asosida tiklangan tasvir. Asl PDF nusxa bitiruvchida bo'ladi — uni pastda solishtirishingiz mumkin.</p>
+          <canvas id="diplomaCanvas" class="diploma-img"></canvas>
         </div>`;
 
+      renderDiploma($("diplomaCanvas"), {
+        university, studentName: d.studentName, degree: d.degree, specialty: d.specialty,
+        diplomaNumber: d.diplomaNumber, graduationYear: d.graduationYear,
+        issuedDate: new Date(Number(d.issuedAt) * 1000), id, url,
+      });
       drawQR($("qr"), url, 440);
       $("dlQr").onclick = () => downloadCanvas($("qr"), `diplom-${d.diplomaNumber}-qr.png`);
       $("copy").onclick = async () => { await navigator.clipboard.writeText(url); $("copy").textContent = "Nusxalandi ✓"; };

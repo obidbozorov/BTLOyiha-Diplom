@@ -17,6 +17,7 @@ public/                         Vercel'ga chiqadigan statik sayt
   admin.html, js/admin.js       Universitet paneli: kontraktni joylash, kiritish, bekor qilish
   js/config.js                  SOZLAMALAR (kontrakt manzili)
   js/common.js                  Umumiy funksiyalar (RPC, MetaMask, QR, xesh)
+  js/diploma.js                 Diplom blankasini chizish va PDF yasash
 vercel.json                     Vercel sozlamalari
 ```
 
@@ -69,7 +70,8 @@ vercel --prod   # asosiy domen
 `config.js` dagi manzilni o'zgartirgandan keyin qayta deploy qiling. Agar maxsus domen ulasangiz, QR kodlar shu domenga ishora qilishi uchun `siteUrl` ga uni yozing.
 
 ### 5. Foydalanish
-- **Universitet:** `/admin` → diplom ma'lumotlari + PDF → **Tarmoqqa kiritish**. Natijada tekshirish havolasi va QR kod chiqadi (PNG yuklab olib, diplomga bosish mumkin).
+- **Universitet:** `/admin` → diplom ma'lumotlari → **Yasash va tarmoqqa kiritish**. Tizim kiritilgan ma'lumotlar asosida A4 diplom blankasini (QR kod, raqam, sana, rektor imzosi bilan) PDF qilib yasaydi, uning SHA-256 xeshini tarmoqqa yozadi va PDF ni yuklab beradi. **Ko'rib chiqish** tugmasi bilan blankani oldindan ko'rish mumkin. Xohlasangiz, «O'z PDF faylimni yuklash» rejimida tayyor faylingizni ham kiritish mumkin.
+  > Faqat kiritish paytida berilgan PDF asl nusxa hisoblanadi. Qayta yasalgan faylning xeshi boshqacha bo'ladi, shuning uchun u faylni saqlab qo'ying.
 - **Tekshiruvchi:** QR ni telefon kamerasi bilan skanerlaydi yoki bosh sahifada diplom raqamini kiritadi → «Diplom haqiqiy» / «Bekor qilingan» / «Topilmadi».
 
 ## Muhim eslatmalar

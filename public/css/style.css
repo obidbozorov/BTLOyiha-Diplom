@@ -105,7 +105,11 @@ dl.fields dd { margin: 0; font-weight: 600; word-break: break-word; }
 .qrbox canvas { width: 220px; height: 220px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; }
 .qrbox .row { justify-content: center; margin-top: 10px; }
 
-.drop { border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; color: var(--muted); cursor: pointer; }
+label.opt { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--text); margin: 0; cursor: pointer; }
+label.opt input { width: auto; }
+canvas.diploma-img { width: 100%; height: auto; display: block; border-radius: 6px; box-shadow: 0 6px 24px rgba(20, 40, 90, .15); }
+
+.drop {border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; color: var(--muted); cursor: pointer; }
 .drop.over { border-color: var(--brand); background: #f3f6fe; }
 
 table { width: 100%; border-collapse: collapse; font-size: 14px; }

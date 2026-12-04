@@ -2,15 +2,57 @@ import {
   ethers, CONFIG, ARTIFACT, getContractAddress, saveLocalContract, getReadContract,
   connectWallet, normalizeNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
   esc, fmtDate, errText, showMsg,
+  idFromNumber,
 } from "./common.js";
+import { renderDiploma, diplomaPdf } from "./diploma.js";
 
 const $ = (id) => document.getElementById(id);
 const ZERO = ethers.ZeroHash;
 
 let wallet = null; // { signer, address }
 let owner = "";
+let universityName = "";
 
 $("fYear").value = new Date().getFullYear();
+
+// Rektor ismi faqat shu brauzerda eslab qolinadi
+$("fRector").value = localStorage.getItem("diplom.rector") || "";
+$("fRector").onchange = () => localStorage.setItem("diplom.rector", $("fRector").value.trim());
+
+// Hujjat rejimi: yasash yoki o'z faylini yuklash
+const docMode = () => document.querySelector('input[name="docMode"]:checked').value;
+document.querySelectorAll('input[name="docMode"]').forEach((r) => (r.onchange = () => {
+  const file = docMode() === "file";
+  $("fPdf").hidden = !file;
+  $("fPdf").required = file;
+  $("previewBtn").hidden = file;
+  $("issueBtn").textContent = file ? "Tarmoqqa kiritish" : "Yasash va tarmoqqa kiritish";
+}));
+
+function formData() {
+  const num = normalizeNumber($("fNum").value);
+  return {
+    university: universityName,
+    studentName: $("fName").value.trim().replace(/\s+/g, " "),
+    degree: $("fDegree").value,
+    specialty: $("fSpec").value.trim(),
+    diplomaNumber: num,
+    graduationYear: Number($("fYear").value),
+    rector: $("fRector").value.trim(),
+    issuedDate: new Date(),
+    id: idFromNumber(num),
+    url: verifyUrl(idFromNumber(num)),
+  };
+}
+
+$("previewBtn").onclick = () => {
+  if (!$("issueForm").reportValidity()) return;
+  renderDiploma($("diplomaCanvas"), formData());
+  $("previewBox").hidden = false;
+  $("dlPdf").hidden = true;
+  $("previewNote").textContent = "Ko'rib chiqish. PDF tarmoqqa kiritilgandan keyin beriladi.";
+  $("previewBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+};
 
 const isOwner = () => wallet && owner && wallet.address.toLowerCase() === owner.toLowerCase();
 const link = (path, text) => `<a href="${CONFIG.explorer}/${path}" target="_blank" rel="noopener">${text}</a>`;
@@ -72,6 +114,7 @@ async function refresh() {
     const c = await getReadContract();
     const [name, own, total] = await Promise.all([c.universityName(), c.owner(), c.totalDiplomas()]);
     owner = own;
+    universityName = name;
     $("registryCard").hidden = false;
     $("registryInfo").innerHTML = `
       <dt>Universitet</dt><dd>${esc(name)}</dd>
@@ -96,29 +139,59 @@ $("issueForm").onsubmit = async (e) => {
   const msg = $("issueMsg");
   if (!isOwner()) return showMsg(msg, "Faqat kontrakt egasi diplom kirita oladi.", "err");
 
-  const name = $("fName").value.trim().replace(/\s+/g, " ");
-  const degree = $("fDegree").value;
-  const spec = $("fSpec").value.trim();
-  const num = normalizeNumber($("fNum").value);
-  const year = Number($("fYear").value);
-  const file = $("fPdf").files[0];
+  const data = formData();
+  const { studentName: name, degree, specialty: spec, diplomaNumber: num, graduationYear: year } = data;
+  const generate = docMode() === "gen";
+  const file = generate ? null : $("fPdf").files[0];
+  if (!generate && !file) return showMsg(msg, "PDF faylni tanlang.", "warn");
 
   try {
     $("issueBtn").disabled = true;
     $("issued").hidden = true;
     const c = new ethers.Contract(getContractAddress(), ARTIFACT.abi, wallet.signer);
     const id = await c.computeId(num);
+    if (id !== data.id) throw new Error("Identifikator mos kelmadi.");
     const [, exists] = await c.getDiploma(id);
     if (exists) throw new Error(`«${num}» raqamli diplom allaqachon kiritilgan.`);
 
-    const docHash = file ? await sha256File(file) : ZERO;
+    // Hujjat: yasalgan diplom PDF yoki yuklangan fayl. Tarmoqqa aynan shu baytlarning xeshi yoziladi.
+    let pdfBlob = null, docHash;
+    if (generate) {
+      showMsg(msg, "Diplom yasalmoqda…", "info");
+      renderDiploma($("diplomaCanvas"), data);
+      pdfBlob = diplomaPdf($("diplomaCanvas"), data);
+      docHash = await sha256File(pdfBlob);
+      $("previewBox").hidden = false;
+      $("dlPdf").hidden = true;
+      $("previewNote").textContent = "";
+    } else {
+      docHash = await sha256File(file);
+    }
+
     showMsg(msg, "MetaMask'da tranzaksiyani tasdiqlang…", "info");
     const tx = await c.issueDiploma(name, degree, spec, num, year, docHash);
+
+    // Tranzaksiya yuborilishi bilan PDF ni beramiz (sahifa yopilib qolsa ham fayl yo'qolmasin)
+    const pdfName = `diplom-${num}.pdf`;
+    if (pdfBlob) {
+      const download = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(pdfBlob);
+        a.download = pdfName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      $("dlPdf").onclick = download;
+      $("dlPdf").hidden = false;
+      $("previewNote").innerHTML = `<b>Muhim:</b> faqat shu PDF fayl asl nusxa hisoblanadi — uni saqlab, bitiruvchiga topshiring. Qayta yasalgan fayl xeshi farq qiladi.`;
+      download();
+    }
+
     showMsg(msg, `Tarmoqqa yozilmoqda… ${link(`tx/${tx.hash}`, "tranzaksiya")}`, "info");
     await tx.wait();
 
-    const url = verifyUrl(id);
-    showMsg(msg, `<b>Diplom muvaffaqiyatli kiritildi!</b> ${link(`tx/${tx.hash}`, "Tranzaksiyani ko'rish")}`, "ok");
+    const url = data.url;
+    showMsg(msg, `<b>Diplom muvaffaqiyatli kiritildi!</b> ${link(`tx/${tx.hash}`, "Tranzaksiyani ko'rish")}${pdfBlob ? ` · PDF: <span class="mono">${esc(pdfName)}</span>` : ""}`, "ok");
     $("issuedInfo").innerHTML = `
       <dt>F.I.Sh.</dt><dd>${esc(name)}</dd>
       <dt>Diplom raqami</dt><dd>${esc(num)}</dd>
@@ -131,6 +204,8 @@ $("issueForm").onsubmit = async (e) => {
     $("issued").hidden = false;
     $("issueForm").reset();
     $("fYear").value = new Date().getFullYear();
+    $("fRector").value = localStorage.getItem("diplom.rector") || "";
+    document.querySelector('input[name="docMode"]:checked').onchange();
     await refresh();
   } catch (e) {
     showMsg(msg, errText(e), "err");
