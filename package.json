@@ -1,0 +1,18 @@
+{
+  "name": "btloyiha-diplom",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "ethers": "^6.13.4",
+    "qrcode-generator": "^1.4.4",
+    "solc": "^0.8.28"
+  }
+}

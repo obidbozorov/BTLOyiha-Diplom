@@ -1,0 +1,156 @@
+import { ethers } from "../vendor/ethers.min.js";
+import { CONFIG } from "./config.js";
+import { ARTIFACT } from "./artifact.js";
+
+export { ethers, CONFIG, ARTIFACT };
+
+const LS_KEY = "diplom.contract";
+
+/** Kontrakt manzili: config.js ustuvor, bo'lmasa shu brauzerda saqlangan (sinov uchun). */
+export function getContractAddress() {
+  const a = (CONFIG.contractAddress || localStorage.getItem(LS_KEY) || "").trim();
+  return ethers.isAddress(a) ? ethers.getAddress(a) : "";
+}
+export function saveLocalContract(address, block) {
+  localStorage.setItem(LS_KEY, address);
+  localStorage.setItem(LS_KEY + ".block", String(block || 0));
+}
+export function getDeployBlock() {
+  return CONFIG.deployBlock || Number(localStorage.getItem(LS_KEY + ".block") || 0);
+}
+
+let readProvider;
+/** MetaMask'siz o'qish uchun provider (ishlaydigan birinchi RPC). */
+export async function getReadProvider() {
+  if (readProvider) return readProvider;
+  for (const url of CONFIG.rpcUrls) {
+    try {
+      const p = new ethers.JsonRpcProvider(url, CONFIG.chainId, { staticNetwork: true });
+      await p.getBlockNumber();
+      return (readProvider = p);
+    } catch (e) {
+      console.warn("RPC ishlamadi:", url, e?.message);
+    }
+  }
+  throw new Error("Sepolia tarmog'iga ulanib bo'lmadi. Internetni tekshiring.");
+}
+
+export async function getReadContract() {
+  const addr = getContractAddress();
+  if (!addr) throw new Error("Kontrakt manzili sozlanmagan (public/js/config.js).");
+  return new ethers.Contract(addr, ARTIFACT.abi, await getReadProvider());
+}
+
+/** MetaMask'ga ulanish va Sepolia'ga o'tkazish. */
+export async function connectWallet() {
+  if (!window.ethereum) throw new Error("MetaMask topilmadi. Uni o'rnating: https://metamask.io");
+  await window.ethereum.request({ method: "eth_requestAccounts" });
+  try {
+    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: CONFIG.chainIdHex }] });
+  } catch (e) {
+    if (e.code === 4902) {
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId: CONFIG.chainIdHex,
+          chainName: CONFIG.chainName,
+          nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
+          rpcUrls: [CONFIG.rpcUrls[0]],
+          blockExplorerUrls: [CONFIG.explorer],
+        }],
+      });
+    } else throw e;
+  }
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  const signer = await provider.getSigner();
+  return { provider, signer, address: await signer.getAddress() };
+}
+
+/** Diplom raqamini normallashtirish: bo'shliqlarsiz, katta harflarda. */
+export function normalizeNumber(s) {
+  return String(s || "").replace(/\s+/g, "").toUpperCase();
+}
+export function idFromNumber(num) {
+  return ethers.keccak256(ethers.toUtf8Bytes(normalizeNumber(num)));
+}
+
+export async function sha256File(file) {
+  const buf = await file.arrayBuffer();
+  const hash = await crypto.subtle.digest("SHA-256", buf);
+  return "0x" + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function siteBase() {
+  return (CONFIG.siteUrl || window.location.origin).replace(/\/+$/, "");
+}
+export function verifyUrl(id) {
+  return `${siteBase()}/verify?id=${id}`;
+}
+
+/** QR kodni canvas'ga chizadi. */
+export function drawQR(canvas, text, size = 240) {
+  const qr = window.qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const margin = 4;
+  const cell = Math.max(2, Math.floor(size / (n + margin * 2)));
+  const dim = cell * (n + margin * 2);
+  canvas.width = canvas.height = dim;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, dim, dim);
+  ctx.fillStyle = "#000";
+  for (let r = 0; r < n; r++)
+    for (let c = 0; c < n; c++)
+      if (qr.isDark(r, c)) ctx.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
+  return canvas;
+}
+
+export function downloadCanvas(canvas, filename) {
+  const a = document.createElement("a");
+  a.href = canvas.toDataURL("image/png");
+  a.download = filename;
+  a.click();
+}
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+}
+
+export function fmtDate(unix) {
+  const d = new Date(Number(unix) * 1000);
+  return d.toLocaleString("uz-UZ", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+export function shortHex(h, a = 6, b = 4) {
+  return h ? `${h.slice(0, a + 2)}…${h.slice(-b)}` : "";
+}
+
+const ZERO = "0x" + "0".repeat(64);
+export function isZeroHash(h) {
+  return !h || h === ZERO;
+}
+
+/** Kontrakt xatolarini o'zbekcha tushunarli matnga aylantirish. */
+export function errText(e) {
+  const map = {
+    NotOwner: "Bu akkaunt kontrakt egasi emas. Faqat universitet akkaunti diplom kirita oladi.",
+    AlreadyExists: "Bu raqamli diplom allaqachon kiritilgan.",
+    NotFound: "Diplom topilmadi.",
+    AlreadyRevoked: "Diplom allaqachon bekor qilingan.",
+    EmptyField: "F.I.Sh. va diplom raqami bo'sh bo'lmasligi kerak.",
+    ZeroAddress: "Manzil noto'g'ri.",
+  };
+  const name = e?.revert?.name || e?.info?.error?.data?.errorName;
+  if (name && map[name]) return map[name];
+  if (e?.code === "ACTION_REJECTED" || e?.code === 4001) return "Foydalanuvchi tranzaksiyani rad etdi.";
+  if (e?.code === "INSUFFICIENT_FUNDS") return "Sepolia ETH yetarli emas. Faucet'dan test ETH oling.";
+  return e?.shortMessage || e?.reason || e?.message || String(e);
+}
+
+export function showMsg(el, text, type = "info") {
+  el.className = `msg ${type}`;
+  el.innerHTML = text;
+  el.hidden = !text;
+}
