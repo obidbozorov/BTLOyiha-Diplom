@@ -19,8 +19,9 @@
     <div id="result"><div class="card muted">Blokcheyndan o'qilmoqda…</div></div>
 
     <div class="card noprint" id="pdfCard" hidden>
-      <h2>Diplom faylini solishtirish</h2>
-      <p class="muted" style="margin-top:-6px">Sizga yuborilgan diplom PDF faylini tanlang. Fayl hech qayerga yuklanmaydi — uning SHA-256 xeshi brauzeringizda hisoblanib, blokcheyndagi xesh bilan solishtiriladi.</p>
+      <h2>Diplom faylini tekshirish</h2>
+      <div id="hostedMsg" class="msg" hidden style="margin-top:0;margin-bottom:14px"></div>
+      <p class="muted">Sizga yuborilgan diplom PDF faylini tanlang. Fayl hech qayerga yuklanmaydi — uning SHA-256 xeshi brauzeringizda hisoblanib, blokcheyndagi xesh bilan solishtiriladi.</p>
       <label class="drop" id="drop">PDF faylni shu yerga tashlang yoki bosib tanlang
         <input type="file" id="pdf" accept="application/pdf,.pdf" hidden />
       </label>
@@ -28,10 +29,10 @@
     </div>
 
     <div class="card noprint">
-      <h2>Boshqa diplomni tekshirish</h2>
-      <form id="searchForm" class="row">
-        <input id="q" placeholder="Diplom raqami yoki 0x… identifikator" autocomplete="off" required />
-        <button type="submit">Tekshirish</button>
+      <h2>Boshqa diplomni qidirish</h2>
+      <form id="searchForm" class="row" action="/" method="get">
+        <input name="q" placeholder="Diplom raqami, F.I.Sh. yoki 0x… identifikator" autocomplete="off" required />
+        <button type="submit">Qidirish</button>
       </form>
     </div>
   </main>
@@ -39,21 +40,15 @@
 
   <script type="module">
     import {
-      ethers, CONFIG, getContractAddress, getReadContract, getReadProvider, getDeployBlock,
-      normalizeNumber, idFromNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
+      CONFIG, getContractAddress, getReadContract, issueInfo,
+      idFromNumber, sha256File, verifyUrl, drawQR, downloadCanvas,
       esc, fmtDate, isZeroHash, showMsg,
     } from "/js/common.js";
     import { renderDiploma } from "/js/diploma.js";
 
     const $ = (id) => document.getElementById(id);
     const result = $("result");
-
-    $("searchForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const q = $("q").value.trim();
-      const id = /^0x[0-9a-fA-F]{64}$/.test(q) ? q.toLowerCase() : idFromNumber(q);
-      location.href = `/verify?id=${id}&n=${encodeURIComponent(normalizeNumber(q))}`;
-    });
+    const ex = (path, text) => `<a href="${CONFIG.explorer}/${path}" target="_blank" rel="noopener">${text}</a>`;
 
     const params = new URLSearchParams(location.search);
     let id = (params.get("id") || "").trim();
@@ -62,13 +57,6 @@
 
     function status(type, icon, title, sub) {
       return `<div class="status ${type}"><div class="icon">${icon}</div><div><b>${title}</b>${sub ? `<span>${sub}</span>` : ""}</div></div>`;
-    }
-
-    async function findIssueTx(contract) {
-      try {
-        const logs = await contract.queryFilter(contract.filters.DiplomaIssued(id), getDeployBlock() || 0, "latest");
-        return logs[0]?.transactionHash || "";
-      } catch { return ""; }
     }
 
     async function main() {
@@ -102,8 +90,8 @@
         ? status("bad", "✕", "Diplom BEKOR QILINGAN", `Sabab: ${esc(d.revokeReason || "ko'rsatilmagan")}`)
         : status("ok", "✓", "Diplom haqiqiy", `${esc(university)} tomonidan berilgan va blokcheynda tasdiqlangan.`);
 
-      const contractAddr = getContractAddress();
       const url = verifyUrl(id);
+      const bn = Number(d.issuedBlock);
       result.innerHTML = `
         <div class="card">
           ${head}
@@ -116,9 +104,11 @@
               <dt>Diplom raqami</dt><dd>${esc(d.diplomaNumber)}</dd>
               <dt>Bitirgan yili</dt><dd>${d.graduationYear}</dd>
               <dt>Kiritilgan sana</dt><dd>${fmtDate(d.issuedAt)}</dd>
+              <dt>Diplom PDF</dt><dd>${d.documentURI
+                ? `<a href="${esc(d.documentURI)}" target="_blank" rel="noopener">${esc(d.documentURI)}</a>`
+                : '<span class="muted">havola kiritilmagan</span>'}</dd>
               <dt>Hujjat xeshi</dt><dd class="mono">${isZeroHash(d.documentHash) ? '<span class="muted">kiritilmagan</span>' : esc(d.documentHash)}</dd>
-              <dt>Identifikator</dt><dd class="mono">${esc(id)}</dd>
-              <dt>Blokcheyn</dt><dd id="txCell"><a href="${CONFIG.explorer}/address/${contractAddr}" target="_blank" rel="noopener">Kontraktni Etherscan'da ko'rish</a></dd>
+              <dt>Blok</dt><dd>${ex(`block/${bn}`, `#${bn}`)}</dd>
             </dl>
             <div class="qrbox">
               <canvas id="qr"></canvas>
@@ -130,9 +120,19 @@
             </div>
           </div>
         </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h2 style="margin:0">Sepolia'dagi blok</h2>
+            <span class="noprint">${ex(`block/${bn}`, "Etherscan'da ochish ↗")}</span>
+          </div>
+          <p class="muted" style="margin:4px 0 14px">Diplom aynan shu blokda tarmoqqa yozilgan. Blok tasdiqlangan sari uni o'zgartirish imkonsiz bo'lib boradi.</p>
+          <dl class="fields" id="blockInfo"><dt>Blok raqami</dt><dd>#${bn}</dd><dt>Holat</dt><dd class="muted">Yuklanmoqda…</dd></dl>
+        </div>
+
         <div class="card">
           <h2>Diplom ko'rinishi</h2>
-          <p class="muted" style="margin-top:-6px">Blokcheyndagi ma'lumotlar asosida tiklangan tasvir. Asl PDF nusxa bitiruvchida bo'ladi — uni pastda solishtirishingiz mumkin.</p>
+          <p class="muted" style="margin-top:-6px">Blokcheyndagi ma'lumotlar asosida tiklangan tasvir. Asl nusxa — yuqoridagi PDF havola.</p>
           <canvas id="diplomaCanvas" class="diploma-img"></canvas>
         </div>`;
 
@@ -145,21 +145,55 @@
       $("dlQr").onclick = () => downloadCanvas($("qr"), `diplom-${d.diplomaNumber}-qr.png`);
       $("copy").onclick = async () => { await navigator.clipboard.writeText(url); $("copy").textContent = "Nusxalandi ✓"; };
 
-      findIssueTx(contract).then((tx) => {
-        if (tx) $("txCell").innerHTML = `<a class="mono" href="${CONFIG.explorer}/tx/${tx}" target="_blank" rel="noopener">${tx.slice(0, 18)}…</a> (kiritish tranzaksiyasi)`;
-      });
-
-      if (!isZeroHash(d.documentHash)) setupPdf(d.documentHash);
+      loadBlock(contract, bn);
+      if (!isZeroHash(d.documentHash)) setupPdf(d.documentHash, d.documentURI);
     }
 
-    function setupPdf(expected) {
+    async function loadBlock(contract, bn) {
+      const el = $("blockInfo");
+      try {
+        const { block, confirmations, txHash, receipt } = await issueInfo(contract, id, bn);
+        el.innerHTML = `
+          <dt>Blok raqami</dt><dd>${ex(`block/${bn}`, `#${bn}`)}</dd>
+          <dt>Blok xeshi</dt><dd class="mono">${esc(block.hash)}</dd>
+          <dt>Oldingi blok xeshi</dt><dd class="mono">${esc(block.parentHash)}</dd>
+          <dt>Blok vaqti</dt><dd>${fmtDate(block.timestamp)}</dd>
+          <dt>Tasdiqlar soni</dt><dd><span class="pill ok">${confirmations.toLocaleString("uz-UZ")}</span></dd>
+          <dt>Blokdagi tranzaksiyalar</dt><dd>${block.transactions.length}</dd>
+          <dt>Blok yaratuvchisi</dt><dd class="mono">${ex(`address/${block.miner}`, block.miner)}</dd>
+          ${txHash ? `
+          <dt>Tranzaksiya</dt><dd class="mono">${ex(`tx/${txHash}`, txHash)}</dd>
+          <dt>Yuboruvchi</dt><dd class="mono">${ex(`address/${receipt.from}`, receipt.from)} <span class="muted">(universitet akkaunti)</span></dd>
+          <dt>Gaz sarfi</dt><dd>${receipt.gasUsed.toLocaleString("uz-UZ")}</dd>` : ""}
+          <dt>Kontrakt</dt><dd class="mono">${ex(`address/${getContractAddress()}`, getContractAddress())}</dd>`;
+      } catch (e) {
+        el.innerHTML = `<dt>Blok raqami</dt><dd>${ex(`block/${bn}`, `#${bn}`)}</dd><dt>Xato</dt><dd>${esc(e.shortMessage || e.message)}</dd>`;
+      }
+    }
+
+    function setupPdf(expected, documentURI) {
       $("pdfCard").hidden = false;
+      const same = (h) => h.toLowerCase() === expected.toLowerCase();
+
+      // Saytdagi PDF faylini avtomatik solishtirish
+      if (documentURI) {
+        const hm = $("hostedMsg");
+        showMsg(hm, "Havoladagi PDF fayl tekshirilmoqda…", "info");
+        fetch(documentURI, { cache: "no-store" })
+          .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+          .then(sha256File)
+          .then((h) => same(h)
+            ? showMsg(hm, `<b>✓ Havoladagi PDF asl nusxa.</b> Uning xeshi blokcheyndagi xesh bilan aynan mos. <a href="${esc(documentURI)}" target="_blank">PDF ni ochish</a>`, "ok")
+            : showMsg(hm, `<b>✕ Havoladagi PDF o'zgartirilgan!</b> Xeshi blokcheyndagidan farq qiladi.<br><span class="mono">${h}</span>`, "err"))
+          .catch((e) => showMsg(hm, `Havoladagi PDF ni avtomatik tekshirib bo'lmadi (${esc(e.message)}). Uni yuklab olib, pastda qo'lda solishtiring.`, "warn"));
+      }
+
       const drop = $("drop"), input = $("pdf"), msg = $("pdfMsg");
       const check = async (file) => {
         if (!file) return;
         showMsg(msg, "Xesh hisoblanmoqda…", "info");
         const h = await sha256File(file);
-        if (h.toLowerCase() === expected.toLowerCase())
+        if (same(h))
           showMsg(msg, `<b>✓ Fayl mos keladi.</b> «${esc(file.name)}» blokcheyndagi asl diplom bilan aynan bir xil.`, "ok");
         else
           showMsg(msg, `<b>✕ Fayl mos kelmaydi!</b> «${esc(file.name)}» asl hujjatdan farq qiladi (o'zgartirilgan bo'lishi mumkin).<br><span class="mono">${h}</span>`, "err");

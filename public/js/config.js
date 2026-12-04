@@ -15,6 +15,32 @@ export const CONFIG = {
     "https://sepolia.drpc.org",
     "https://rpc.sepolia.org",
   ],
-  // Havola va QR uchun sayt manzili. Bo'sh bo'lsa joriy domen ishlatiladi.
-  siteUrl: "",
+  // Havola, QR va PDF fayllar uchun sayt manzili. Bo'sh bo'lsa joriy domen ishlatiladi.
+  siteUrl: "https://btloyiha-diplom.vercel.app",
+  // Diplom PDF fayllari shu yo'lda turadi: <siteUrl>/a/<diplom raqami>.pdf
+  pdfPath: "/a",
+
+  // Ta'lim yo'nalishlari (formadagi tanlov ro'yxati). Kerak bo'lsa kodlari bilan o'zgartiring.
+  specialties: [
+    "Kompyuter injiniringi",
+    "Dasturiy injiniring",
+    "Axborot tizimlari va texnologiyalari",
+    "Axborot xavfsizligi",
+    "Sun'iy intellekt",
+    "Amaliy matematika",
+    "Matematika",
+    "Fizika",
+    "Kimyo",
+    "Biologiya",
+    "Iqtisodiyot",
+    "Jurnalistika",
+    "Psixologiya",
+    "Tarix",
+    "Filologiya va tillarni o'qitish (ingliz tili)",
+    "Filologiya va tillarni o'qitish (o'zbek tili)",
+  ],
+
+  // Diplom raqami shabloni: <prefiks>-<yil>-<tartib raqami>, masalan B-2026-000001
+  numberPrefix: { "Bakalavr": "B", "Magistr": "M", "Doktorantura (PhD)": "D" },
+  numberDigits: 6,
 };

@@ -57,8 +57,16 @@
         <div><label for="fDegree">Daraja</label>
           <select id="fDegree"><option>Bakalavr</option><option>Magistr</option><option>Doktorantura (PhD)</option></select></div>
         <div><label for="fYear">Bitirgan yili</label><input id="fYear" type="number" min="1900" max="2100" required /></div>
-        <div class="full"><label for="fSpec">Ta'lim yo'nalishi</label><input id="fSpec" required placeholder="60610500 – Kompyuter injiniringi" /></div>
-        <div><label for="fNum">Diplom raqami</label><input id="fNum" required placeholder="B-2026-000123" /></div>
+        <div class="full"><label for="fSpecSel">Ta'lim yo'nalishi</label>
+          <select id="fSpecSel" required></select>
+          <input id="fSpec" hidden placeholder="Yo'nalish nomini yozing" style="margin-top:8px" />
+        </div>
+        <div><label for="fNum">Diplom raqami <span class="muted" id="numHint"></span></label>
+          <div class="row" style="flex-wrap:nowrap">
+            <input id="fNum" required placeholder="B-2026-000001" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" title="Faqat harf, raqam, - _ ." style="min-width:0" />
+            <button type="button" class="secondary" id="numBtn" title="Keyingi bo'sh raqamni taklif qilish">↻</button>
+          </div>
+        </div>
         <div><label for="fRector">Rektor F.I.Sh. (faqat blankada, tarmoqqa yozilmaydi)</label><input id="fRector" placeholder="A. Karimov" /></div>
         <div class="full">
           <label>Diplom hujjati</label>
@@ -68,7 +76,11 @@
           </div>
           <input id="fPdf" type="file" accept="application/pdf,.pdf" hidden style="margin-top:8px" />
         </div>
-        <div class="full muted">Tarmoqqa PDF ning o'zi emas, faqat uning SHA-256 xeshi yoziladi. Shuning uchun tekshiruvchi aynan shu faylni asl nusxa sifatida tasdiqlay oladi. Diqqat: kiritilgan ma'lumotlar ochiq blokcheynda abadiy saqlanadi.</div>
+        <div class="full">
+          <label class="opt"><input type="checkbox" id="fUpload" checked /> PDF ni saytga joylash va havolasini tarmoqqa yozish</label>
+          <div class="muted mono" id="pdfUrlHint" style="margin-top:4px"></div>
+        </div>
+        <div class="full muted">Tarmoqqa PDF ning SHA-256 xeshi va unga havola yoziladi. Tekshiruvchi aynan shu faylni asl nusxa sifatida tasdiqlay oladi. Diqqat: kiritilgan ma'lumotlar ochiq blokcheynda abadiy saqlanadi.</div>
         <div class="full row">
           <button type="button" class="secondary" id="previewBtn">Diplomni ko'rib chiqish</button>
           <button type="submit" id="issueBtn">Yasash va tarmoqqa kiritish</button>
@@ -97,11 +109,14 @@
 
     <!-- Ro'yxat -->
     <div class="card" id="listCard" hidden>
-      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Kiritilgan diplomlar</h2><button class="secondary small" id="reloadBtn">Yangilash</button></div>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Kiritilgan diplomlar <span class="muted" id="listCount"></span></h2><button class="secondary small" id="reloadBtn">Yangilash</button></div>
+      <div class="row" style="margin-top:12px">
+        <input id="listSearch" type="search" placeholder="Diplom raqami yoki F.I.Sh. bo'yicha qidirish…" autocomplete="off" />
+      </div>
       <div class="tablewrap" style="margin-top:10px">
         <table>
-          <thead><tr><th>Raqam</th><th>F.I.Sh.</th><th>Daraja / yil</th><th>Holat</th><th></th></tr></thead>
-          <tbody id="list"><tr><td colspan="5" class="muted">Yuklanmoqda…</td></tr></tbody>
+          <thead><tr><th>Raqam</th><th>F.I.Sh.</th><th>Daraja / yil</th><th>Blok</th><th>Holat</th><th></th></tr></thead>
+          <tbody id="list"><tr><td colspan="6" class="muted">Yuklanmoqda…</td></tr></tbody>
         </table>
       </div>
       <div id="listMsg" class="msg" hidden></div>

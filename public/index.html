@@ -19,12 +19,19 @@
     <p class="lead">Diplomlar Ethereum Sepolia tarmog'idagi aqlli kontraktda saqlanadi. Ularni o'zgartirib yoki soxtalashtirib bo'lmaydi; tekshirish bepul va ro'yxatdan o'tishni talab qilmaydi.</p>
 
     <div class="card">
-      <h2>Diplom raqami bo'yicha</h2>
+      <h2>Diplom raqami bo'yicha qidirish</h2>
       <form id="searchForm" class="row">
-        <input id="q" placeholder="Masalan: B-2026-000123 yoki 0x… identifikator" autocomplete="off" required />
-        <button type="submit">Tekshirish</button>
+        <input id="q" name="q" type="search" placeholder="Masalan: B-2026-000123, 000123 yoki F.I.Sh." autocomplete="off" required />
+        <button type="submit" id="searchBtn">Qidirish</button>
       </form>
-      <p class="muted" style="margin:10px 0 0">QR kod bo'lsa, telefon kamerasi bilan skanerlang — havola tekshirish sahifasini to'g'ridan-to'g'ri ochadi.</p>
+      <p class="muted" style="margin:10px 0 0">To'liq raqam kiritilsa, diplom darhol ochiladi; raqamning bir qismi yoki F.I.Sh. kiritilsa, mos diplomlar ro'yxati chiqadi. QR kod bo'lsa, telefon kamerasi bilan skanerlang.</p>
+      <div id="searchMsg" class="msg" hidden></div>
+      <div class="tablewrap" id="resultsBox" hidden style="margin-top:14px">
+        <table>
+          <thead><tr><th>Diplom raqami</th><th>F.I.Sh.</th><th>Daraja / yo'nalish</th><th>Yil</th><th>Holat</th></tr></thead>
+          <tbody id="results"></tbody>
+        </table>
+      </div>
     </div>
 
     <ol class="steps">
@@ -41,14 +48,51 @@
   <footer>Ethereum Sepolia test tarmog'i · Diplom reyestri</footer>
 
   <script type="module">
-    import { CONFIG, getContractAddress, getReadContract, normalizeNumber, idFromNumber, esc } from "/js/common.js";
+    import { CONFIG, getContractAddress, getReadContract, searchDiplomas, esc, showMsg } from "/js/common.js";
 
-    document.getElementById("searchForm").addEventListener("submit", (e) => {
+    const $ = (id) => document.getElementById(id);
+
+    async function runSearch(q) {
+      const msg = $("searchMsg");
+      $("resultsBox").hidden = true;
+      if (!getContractAddress()) return showMsg(msg, "Reyestr hali sozlanmagan.", "warn");
+      $("searchBtn").disabled = true;
+      showMsg(msg, "Blokcheyndan qidirilmoqda…", "info");
+      try {
+        const found = await searchDiplomas(await getReadContract(), q);
+        if (found.length === 1 && (found[0].exact || /^0x/i.test(q))) {
+          location.href = `/verify?id=${found[0].id}`;
+          return;
+        }
+        if (!found.length) {
+          showMsg(msg, `<b>«${esc(q)}» bo'yicha diplom topilmadi.</b> Bunday raqamli diplom reyestrga kiritilmagan — u haqiqiy bo'lmasligi mumkin.`, "err");
+          return;
+        }
+        showMsg(msg, `${found.length} ta mos diplom topildi:`, "ok");
+        $("results").innerHTML = found.slice(0, 50).map(({ id, d }) => `
+          <tr>
+            <td class="mono"><a href="/verify?id=${id}">${esc(d.diplomaNumber)}</a></td>
+            <td>${esc(d.studentName)}</td>
+            <td>${esc(d.degree)}<div class="muted">${esc(d.specialty)}</div></td>
+            <td>${d.graduationYear}</td>
+            <td>${d.revoked ? '<span class="pill bad">Bekor qilingan</span>' : '<span class="pill ok">Haqiqiy</span>'}</td>
+          </tr>`).join("");
+        $("resultsBox").hidden = false;
+      } catch (e) {
+        showMsg(msg, esc(e.shortMessage || e.message), "err");
+      } finally {
+        $("searchBtn").disabled = false;
+      }
+    }
+
+    $("searchForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      const q = document.getElementById("q").value.trim();
-      const id = /^0x[0-9a-fA-F]{64}$/.test(q) ? q.toLowerCase() : idFromNumber(q);
-      location.href = `/verify?id=${id}&n=${encodeURIComponent(normalizeNumber(q))}`;
+      const q = $("q").value.trim();
+      history.replaceState(null, "", `/?q=${encodeURIComponent(q)}`);
+      runSearch(q);
     });
+    const initial = new URLSearchParams(location.search).get("q");
+    if (initial) { $("q").value = initial; runSearch(initial.trim()); }
 
     const info = document.getElementById("info");
     const addr = getContractAddress();

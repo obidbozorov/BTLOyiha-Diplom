@@ -4,7 +4,8 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/d/:id", "destination": "/verify?id=:id" }
+    { "source": "/d/:id", "destination": "/verify?id=:id" },
+    { "source": "/a/:file", "destination": "/api/a?file=:file" }
   ],
   "headers": [
     {

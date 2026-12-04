@@ -13,7 +13,9 @@ contract DiplomaRegistry {
         string diplomaNumber;   // Diplom raqami (normallashtirilgan)
         uint16 graduationYear;  // Bitirgan yili
         bytes32 documentHash;   // Diplom PDF faylining SHA-256 xeshi (ixtiyoriy)
+        string documentURI;     // Diplom PDF fayliga havola (ixtiyoriy)
         uint64 issuedAt;        // Blokcheynga kiritilgan vaqt (unix)
+        uint64 issuedBlock;     // Kiritilgan blok raqami
         bool revoked;           // Bekor qilinganmi
         string revokeReason;    // Bekor qilish sababi
     }
@@ -24,8 +26,9 @@ contract DiplomaRegistry {
     bytes32[] private _ids;
     mapping(bytes32 => Diploma) private _diplomas;
 
-    event DiplomaIssued(bytes32 indexed id, string diplomaNumber, string studentName, bytes32 documentHash);
+    event DiplomaIssued(bytes32 indexed id, string diplomaNumber, string studentName, bytes32 documentHash, string documentURI);
     event DiplomaRevoked(bytes32 indexed id, string reason);
+    event DocumentURIUpdated(bytes32 indexed id, string documentURI);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
     error NotOwner();
@@ -57,7 +60,8 @@ contract DiplomaRegistry {
         string calldata specialty,
         string calldata diplomaNumber,
         uint16 graduationYear,
-        bytes32 documentHash
+        bytes32 documentHash,
+        string calldata documentURI
     ) external onlyOwner returns (bytes32 id) {
         if (bytes(studentName).length == 0 || bytes(diplomaNumber).length == 0) revert EmptyField();
         id = keccak256(bytes(diplomaNumber));
@@ -70,13 +74,23 @@ contract DiplomaRegistry {
             diplomaNumber: diplomaNumber,
             graduationYear: graduationYear,
             documentHash: documentHash,
+            documentURI: documentURI,
             issuedAt: uint64(block.timestamp),
+            issuedBlock: uint64(block.number),
             revoked: false,
             revokeReason: ""
         });
         _ids.push(id);
 
-        emit DiplomaIssued(id, diplomaNumber, studentName, documentHash);
+        emit DiplomaIssued(id, diplomaNumber, studentName, documentHash, documentURI);
+    }
+
+    /// @notice PDF havolasini yangilash (masalan, fayl boshqa joyga ko'chirilsa). Xesh o'zgarmaydi.
+    function setDocumentURI(bytes32 id, string calldata documentURI) external onlyOwner {
+        Diploma storage d = _diplomas[id];
+        if (d.issuedAt == 0) revert NotFound(id);
+        d.documentURI = documentURI;
+        emit DocumentURIUpdated(id, documentURI);
     }
 
     function revokeDiploma(bytes32 id, string calldata reason) external onlyOwner {
@@ -99,6 +113,23 @@ contract DiplomaRegistry {
 
     function diplomaIdAt(uint256 index) external view returns (bytes32) {
         return _ids[index];
+    }
+
+    /// @notice Ro'yxatni bitta so'rovda sahifalab olish (qidiruv va jadval uchun).
+    function getDiplomas(uint256 offset, uint256 limit)
+        external
+        view
+        returns (bytes32[] memory ids, Diploma[] memory list)
+    {
+        uint256 n = _ids.length;
+        if (offset >= n) return (new bytes32[](0), new Diploma[](0));
+        uint256 end = offset + limit > n ? n : offset + limit;
+        ids = new bytes32[](end - offset);
+        list = new Diploma[](end - offset);
+        for (uint256 i = offset; i < end; i++) {
+            ids[i - offset] = _ids[i];
+            list[i - offset] = _diplomas[_ids[i]];
+        }
     }
 
     function transferOwnership(address newOwner) external onlyOwner {

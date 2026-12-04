@@ -2,14 +2,22 @@
   "name": "diplom-reyestri",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Universitet diplomlarini Sepolia tarmog'ida ro'yxatga olish va havola/QR orqali tekshirish",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "npx serve public"
+    "dev": "vercel dev",
+    "static": "npx serve public"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0",
+    "ethers": "6.13.4"
+  },
   "devDependencies": {
-    "ethers": "6.13.4",
     "jspdf": "2.5.2",
     "qrcode-generator": "1.4.4",
     "solc": "0.8.28"

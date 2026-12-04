@@ -75,7 +75,7 @@ export function idFromNumber(num) {
 }
 
 export async function sha256File(file) {
-  const buf = await file.arrayBuffer();
+  const buf = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
   const hash = await crypto.subtle.digest("SHA-256", buf);
   return "0x" + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -85,6 +85,79 @@ export function siteBase() {
 }
 export function verifyUrl(id) {
   return `${siteBase()}/verify?id=${id}`;
+}
+/** Diplom PDF fayli manzili: https://btloyiha-diplom.vercel.app/a/<raqam>.pdf */
+export function pdfPathname(num) {
+  return `${CONFIG.pdfPath.replace(/^\/|\/$/g, "")}/${normalizeNumber(num)}.pdf`;
+}
+export function pdfUrl(num) {
+  return `${siteBase()}/${pdfPathname(num)}`;
+}
+/** Diplom raqamida faqat harf, raqam, "-", "_", "." bo'lishi mumkin (fayl nomi ham bo'ladi). */
+export function isValidNumber(num) {
+  return /^[A-Z0-9][A-Z0-9._-]{0,63}$/.test(normalizeNumber(num));
+}
+
+// ---------- Ro'yxat, qidiruv, raqam taklifi ----------
+
+/** Barcha diplomlarni sahifalab o'qiydi: [{ id, d }] (eng yangisi oxirida). */
+export async function listAll(contract, max = 5000) {
+  const total = Math.min(Number(await contract.totalDiplomas()), max);
+  const out = [];
+  for (let off = 0; off < total; off += 100) {
+    const [ids, list] = await contract.getDiplomas(off, 100);
+    ids.forEach((id, i) => out.push({ id, d: list[i] }));
+  }
+  return out;
+}
+
+/**
+ * Diplom raqami (to'liq yoki qismi), identifikator yoki F.I.Sh. bo'yicha qidirish.
+ * To'liq raqam topilsa — faqat o'sha qaytadi.
+ */
+export async function searchDiplomas(contract, query, all = null) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  if (/^0x[0-9a-fA-F]{64}$/.test(q)) {
+    const [d, ok] = await contract.getDiploma(q);
+    return ok ? [{ id: q.toLowerCase(), d }] : [];
+  }
+  const exactId = idFromNumber(q);
+  const [d, ok] = await contract.getDiploma(exactId);
+  if (ok) return [{ id: exactId, d, exact: true }];
+
+  const nq = normalizeNumber(q), lq = q.toLowerCase();
+  all = all || (await listAll(contract));
+  return all
+    .filter(({ d }) => d.diplomaNumber.includes(nq) || d.studentName.toLowerCase().includes(lq))
+    .reverse();
+}
+
+/** Daraja va yil bo'yicha keyingi bo'sh diplom raqamini taklif qiladi (B-2026-000001). */
+export function suggestNumber(all, degree, year) {
+  const prefix = `${CONFIG.numberPrefix[degree] || "D"}-${year}-`;
+  let max = 0;
+  for (const { d } of all) {
+    if (d.diplomaNumber.startsWith(prefix)) {
+      const n = parseInt(d.diplomaNumber.slice(prefix.length), 10);
+      if (n > max) max = n;
+    }
+  }
+  return prefix + String(max + 1).padStart(CONFIG.numberDigits, "0");
+}
+
+/** Diplom kiritilgan blok va tranzaksiya ma'lumotlari. */
+export async function issueInfo(contract, id, blockNumber) {
+  const provider = await getReadProvider();
+  const bn = Number(blockNumber);
+  const [block, latest, logs] = await Promise.all([
+    provider.getBlock(bn),
+    provider.getBlockNumber(),
+    contract.queryFilter(contract.filters.DiplomaIssued(id), bn, bn).catch(() => []),
+  ]);
+  const txHash = logs[0]?.transactionHash || "";
+  const receipt = txHash ? await provider.getTransactionReceipt(txHash) : null;
+  return { block, confirmations: latest - bn + 1, txHash, receipt };
 }
 
 /** QR kodni canvas'ga chizadi. */
